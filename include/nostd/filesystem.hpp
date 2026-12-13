@@ -35,6 +35,7 @@ enum class File_Mode : u8 {
     WRITE,
     APPEND,
     READ_WRITE,
+    CREATE_EXCLUSIVE,
 };
 
 enum class Seek_Origin : u8 {

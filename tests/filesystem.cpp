@@ -158,6 +158,23 @@ void test_filesystem() {
     CHECK(open(&file, "nostd_test_files/missing.txt", File_Mode::READ) == File_Error::NOT_FOUND);
     CHECK(!is_open(file));
 
+    String exclusive_path = join_paths(root, "exclusive.txt");
+    CHECK(open(&file, exclusive_path, File_Mode::CREATE_EXCLUSIVE) == File_Error::NONE);
+    CHECK(write(&file, "original", 8) == File_Error::NONE);
+    File collision{};
+    CHECK(open(&collision, exclusive_path, File_Mode::CREATE_EXCLUSIVE) == File_Error::ALREADY_EXISTS);
+    CHECK(!is_open(collision));
+    close(&file);
+    CHECK(open(&file, exclusive_path, File_Mode::CREATE_EXCLUSIVE) == File_Error::ALREADY_EXISTS);
+    CHECK(!is_open(file));
+    CHECK(read_entire_file(exclusive_path, &loaded) == File_Error::NONE);
+    CHECK(loaded == "original");
+    destroy(&loaded);
+    CHECK(open(&file, root, File_Mode::CREATE_EXCLUSIVE) == File_Error::ALREADY_EXISTS);
+    CHECK(!is_open(file));
+    CHECK(open(&file, "nostd_test_files/missing/exclusive.txt", File_Mode::CREATE_EXCLUSIVE) == File_Error::NOT_FOUND);
+    CHECK(!is_open(file));
+
     CHECK(open(&file, hello, File_Mode::WRITE) == File_Error::NONE);
     CHECK(write(&file, "XYZ", 3) == File_Error::NONE);
     CHECK(sync_to_disk(&file) == File_Error::NONE);

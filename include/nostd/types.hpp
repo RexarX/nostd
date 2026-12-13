@@ -59,13 +59,15 @@ inline constexpr uptr  UPTR_MAX  = ~uptr{0};
 inline constexpr ssize SSIZE_MAX = static_cast<ssize>(USIZE_MAX >> 1);
 inline constexpr ssize SSIZE_MIN = -SSIZE_MAX - 1;
 
-// IEEE 754 limits as exact hex-float literals (C++17).
+// IEEE 754 limits and quiet NaNs.
 inline constexpr f32 F32_MIN        = 0x1p-126f;
 inline constexpr f32 F32_MAX        = 0x1.fffffeP+127f;
 inline constexpr f32 F32_EPSILON    = 0x1p-23f;
+inline constexpr f32 F32_NAN        = __builtin_bit_cast(f32, 0x7FC00000u);
 inline constexpr f64 F64_MIN        = 0x1p-1022;
 inline constexpr f64 F64_MAX        = 0x1.fffffffffffffP+1023;
 inline constexpr f64 F64_EPSILON    = 0x1p-52;
+inline constexpr f64 F64_NAN        = __builtin_bit_cast(f64, 0x7FF8000000000000ull);
 inline constexpr f64 F64_TWO_POW_64 = 0x1p64;
 
 inline constexpr char8  CHAR8_MAX  = static_cast<char8>(~char8{0});

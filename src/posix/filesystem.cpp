@@ -110,6 +110,7 @@ File_Error open_file(File *file, String_View path, File_Mode mode, bool sequenti
         case WRITE:      flags |= O_WRONLY | O_CREAT | O_TRUNC; break;
         case APPEND:     flags |= O_WRONLY | O_CREAT | O_APPEND; break;
         case READ_WRITE: flags |= O_RDWR; break;
+        case CREATE_EXCLUSIVE: flags |= O_WRONLY | O_CREAT | O_EXCL; break;
     }
 
     const int fd = ::open(native.data, flags, 0666);

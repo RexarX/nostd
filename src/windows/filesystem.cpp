@@ -109,6 +109,10 @@ File_Error open_file(File *file, String_View path, File_Mode mode, bool sequenti
             access      = GENERIC_WRITE;
             disposition = CREATE_ALWAYS;
             break;
+        case CREATE_EXCLUSIVE:
+            access      = GENERIC_WRITE;
+            disposition = CREATE_NEW;
+            break;
         case APPEND:
             access      = FILE_APPEND_DATA;
             disposition = OPEN_ALWAYS;
@@ -121,9 +125,21 @@ File_Error open_file(File *file, String_View path, File_Mode mode, bool sequenti
 
     Dword flags = FILE_ATTRIBUTE_NORMAL;
     if (sequential) flags |= FILE_FLAG_SEQUENTIAL_SCAN;
+    if (mode == File_Mode::CREATE_EXCLUSIVE) flags |= FILE_FLAG_OPEN_REPARSE_POINT;
     const Dword share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     Handle handle             = CreateFileW(native.data, access, share, nullptr, disposition, flags, nullptr);
-    if (handle == INVALID_HANDLE) return last_error();
+    if (handle == INVALID_HANDLE) {
+        const File_Error error = last_error();
+        if (mode == File_Mode::CREATE_EXCLUSIVE && error == File_Error::ACCESS_DENIED) {
+            File_Attributes attributes{};
+            if (GetFileAttributesExW(native.data, 0, &attributes) != 0) return File_Error::ALREADY_EXISTS;
+        }
+        return error;
+    }
+    if (mode == File_Mode::CREATE_EXCLUSIVE && GetFileType(handle) != FILE_TYPE_DISK) {
+        CloseHandle(handle);
+        return File_Error::INVALID_PATH;
+    }
     file->handle = to_stored_handle(handle);
     return File_Error::NONE;
 }

@@ -3,6 +3,7 @@
 #include <nostd/types.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/assert.hpp>
+#include <nostd/bit.hpp>
 #include <nostd/panic.hpp>
 
 #if !defined(_MSC_VER) && (defined(__GNUC__) || defined(__clang__))
@@ -14,6 +15,22 @@
 #endif
 
 namespace nostd {
+
+inline constexpr f32 F32_PI      = 3.14159265358979323846264338327950288f;
+inline constexpr f32 F32_HALF_PI = 1.57079632679489661923132169163975144f;
+inline constexpr f32 F32_TAU     = 6.28318530717958647692528676655900577f;
+inline constexpr f32 F32_E       = 2.71828182845904523536028747135266250f;
+inline constexpr f32 F32_SQRT2   = 1.41421356237309504880168872420969808f;
+inline constexpr f32 F32_LN2     = 0.69314718055994530941723212145817657f;
+inline constexpr f32 F32_LN10    = 2.30258509299404568401799145468436421f;
+
+inline constexpr f64 F64_PI      = 3.14159265358979323846264338327950288;
+inline constexpr f64 F64_HALF_PI = 1.57079632679489661923132169163975144;
+inline constexpr f64 F64_TAU     = 6.28318530717958647692528676655900577;
+inline constexpr f64 F64_E       = 2.71828182845904523536028747135266250;
+inline constexpr f64 F64_SQRT2   = 1.41421356237309504880168872420969808;
+inline constexpr f64 F64_LN2     = 0.69314718055994530941723212145817657;
+inline constexpr f64 F64_LN10    = 2.30258509299404568401799145468436421;
 
 template <Is_Less_Comparable T>
 [[nodiscard]] constexpr const T &min(const T &left, const T &right) noexcept {
@@ -86,6 +103,14 @@ template <Is_Less_Comparable T>
 
 [[nodiscard]] inline f64 atan(f64 value) noexcept {
     return NOSTD_MATH_NATIVE(atan)(value);
+}
+
+[[nodiscard]] inline f32 atan2(f32 y, f32 x) noexcept {
+    return NOSTD_MATH_NATIVE(atan2f)(y, x);
+}
+
+[[nodiscard]] inline f64 atan2(f64 y, f64 x) noexcept {
+    return NOSTD_MATH_NATIVE(atan2)(y, x);
 }
 
 [[nodiscard]] inline f32 sinh(f32 value) noexcept {
@@ -240,6 +265,14 @@ template <Is_Less_Comparable T>
     return NOSTD_MATH_NATIVE(hypot)(left, right);
 }
 
+[[nodiscard]] inline f32 fma(f32 left, f32 right, f32 addend) noexcept {
+    return NOSTD_MATH_NATIVE(fmaf)(left, right, addend);
+}
+
+[[nodiscard]] inline f64 fma(f64 left, f64 right, f64 addend) noexcept {
+    return NOSTD_MATH_NATIVE(fma)(left, right, addend);
+}
+
 [[nodiscard]] inline f32 mod(f32 dividend, f32 divisor) noexcept {
     return NOSTD_MATH_NATIVE(fmodf)(dividend, divisor);
 }
@@ -248,12 +281,65 @@ template <Is_Less_Comparable T>
     return NOSTD_MATH_NATIVE(fmod)(dividend, divisor);
 }
 
+[[nodiscard]] inline f32 remainder(f32 dividend, f32 divisor) noexcept {
+    return NOSTD_MATH_NATIVE(remainderf)(dividend, divisor);
+}
+
+[[nodiscard]] inline f64 remainder(f64 dividend, f64 divisor) noexcept {
+    return NOSTD_MATH_NATIVE(remainder)(dividend, divisor);
+}
+
 [[nodiscard]] inline f32 abs(f32 value) noexcept {
     return NOSTD_MATH_NATIVE(fabsf)(value);
 }
 
 [[nodiscard]] inline f64 abs(f64 value) noexcept {
     return NOSTD_MATH_NATIVE(fabs)(value);
+}
+
+[[nodiscard]] constexpr f32 copysign(f32 magnitude, f32 sign) noexcept {
+    if consteval {
+        constexpr u32 SIGN_BIT = u32{1} << 31;
+        return bit_cast<f32>((bit_cast<u32>(magnitude) & ~SIGN_BIT) | (bit_cast<u32>(sign) & SIGN_BIT));
+    }
+    return NOSTD_MATH_NATIVE(copysignf)(magnitude, sign);
+}
+
+[[nodiscard]] constexpr f64 copysign(f64 magnitude, f64 sign) noexcept {
+    if consteval {
+        constexpr u64 SIGN_BIT = u64{1} << 63;
+        return bit_cast<f64>((bit_cast<u64>(magnitude) & ~SIGN_BIT) | (bit_cast<u64>(sign) & SIGN_BIT));
+    }
+    return NOSTD_MATH_NATIVE(copysign)(magnitude, sign);
+}
+
+// Parenthesized names avoid expansion of C math macros.
+[[nodiscard]] constexpr bool (isfinite)(f32 value) noexcept {
+    if consteval {
+        return (bit_cast<u32>(value) & 0x7FFFFFFFu) < 0x7F800000u;
+    }
+    return (NOSTD_MATH_NATIVE(isfinite))(value);
+}
+
+[[nodiscard]] constexpr bool (isfinite)(f64 value) noexcept {
+    if consteval {
+        return (bit_cast<u64>(value) & 0x7FFFFFFFFFFFFFFFull) < 0x7FF0000000000000ull;
+    }
+    return (NOSTD_MATH_NATIVE(isfinite))(value);
+}
+
+[[nodiscard]] constexpr bool (isnan)(f32 value) noexcept {
+    if consteval {
+        return (bit_cast<u32>(value) & 0x7FFFFFFFu) > 0x7F800000u;
+    }
+    return (NOSTD_MATH_NATIVE(isnan))(value);
+}
+
+[[nodiscard]] constexpr bool (isnan)(f64 value) noexcept {
+    if consteval {
+        return (bit_cast<u64>(value) & 0x7FFFFFFFFFFFFFFFull) > 0x7FF0000000000000ull;
+    }
+    return (NOSTD_MATH_NATIVE(isnan))(value);
 }
 
 [[nodiscard]] constexpr f32 saturate(f32 value) noexcept {
