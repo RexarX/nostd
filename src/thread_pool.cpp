@@ -64,10 +64,10 @@ namespace {
 thread_local Pool_Worker *g_worker = nullptr;
 
 // Store the status and count together so the last completion cannot overwrite STOPPING.
-constexpr u64 POOL_STATUS_MASK    = 3;
+constexpr u64 POOL_STATUS_MASK   = 3;
 constexpr u64 POOL_PENDING_SHIFT = 2;
 static_assert(static_cast<u64>(Thread_Pool_Status::STOPPING) == POOL_STATUS_MASK,
-              "Stopping must set both status bits");
+              "Stopping must set both status bits!");
 
 [[nodiscard]] constexpr u64 pack_pool_status(Thread_Pool_Status status, u64 pending) noexcept {
     return (pending << POOL_PENDING_SHIFT) | static_cast<u64>(status);
@@ -96,7 +96,7 @@ static_assert(static_cast<u64>(Thread_Pool_Status::STOPPING) == POOL_STATUS_MASK
 
 [[nodiscard]] Work pop_work(Work_Deque *deque) noexcept {
     lock(&deque->mutex);
-    Work work{};
+    Work work;
     if (deque->top != deque->bottom) {
         deque->bottom -= 1;
         work = deque->slots[deque->bottom & (WORK_DEQUE_CAPACITY - 1)];
@@ -107,7 +107,7 @@ static_assert(static_cast<u64>(Thread_Pool_Status::STOPPING) == POOL_STATUS_MASK
 
 [[nodiscard]] Work steal_work(Work_Deque *deque) noexcept {
     lock(&deque->mutex);
-    Work work{};
+    Work work;
     if (deque->top != deque->bottom) {
         work = deque->slots[deque->top & (WORK_DEQUE_CAPACITY - 1)];
         deque->top += 1;
@@ -338,6 +338,7 @@ void destroy(Thread_Pool *pool) noexcept {
 void stop(Thread_Pool *pool) noexcept {
     NOSTD_ASSERT(pool != nullptr && pool->state != nullptr);
     NOSTD_ASSERT(g_worker == nullptr || g_worker->pool != pool->state);
+
     stop_workers(pool->state, pool->state->worker_count);
     pool->state = nullptr;
 }
@@ -346,6 +347,7 @@ bool submit(Thread_Pool *pool, Work work) noexcept {
     NOSTD_ASSERT(pool != nullptr && pool->state != nullptr);
     NOSTD_ASSERT(work.proc != nullptr);
     if (work.proc == nullptr) return false;
+
     auto *state = pool->state;
     // Reserve room in the semaphore for one shutdown wake per worker.
     const u64 limit = static_cast<u64>(S32_MAX) - state->worker_count;

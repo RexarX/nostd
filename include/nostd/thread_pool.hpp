@@ -24,7 +24,7 @@ struct Thread_Pool {
 enum class Thread_Pool_Status : u8 {
     IDLE,
     RUNNING,
-    STOPPING,
+    STOPPING = 3,
 };
 
 enum class Work_Status : u8 {
