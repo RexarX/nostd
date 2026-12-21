@@ -71,6 +71,7 @@ set(NOSTD_HEADERS
     include/nostd/mem/memory_debugger.hpp
     include/nostd/algorithm.hpp
     include/nostd/any.hpp
+    include/nostd/args.hpp
     include/nostd/array.hpp
     include/nostd/assert.hpp
     include/nostd/atomic.hpp
@@ -134,6 +135,7 @@ set(NOSTD_SOURCES
     src/mem/memory_debugger.cpp
     src/mem/offset.cpp
     src/mem/temporary_storage.cpp
+    src/args.cpp
     src/assert.cpp
     src/filesystem.cpp
     src/format.cpp
@@ -278,7 +280,13 @@ endif()
 
 add_library(nostd ${NOSTD_LIBRARY_TYPE} ${NOSTD_ALL_FILES})
 add_library(nostd::nostd ALIAS nostd)
-set_target_properties(nostd PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+set_target_properties(nostd PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin"
+    LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin"
+)
 
 target_include_directories(nostd PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -383,73 +391,6 @@ endif()
 
 if(NOSTD_BUILD_TESTS)
   enable_testing()
-
-  set(NOSTD_TESTS
-      tests/algorithm.cpp
-      tests/any.cpp
-      tests/array.cpp
-      tests/atomic.cpp
-      tests/assert.cpp
-      tests/binary_tree.cpp
-      tests/bit.cpp
-      tests/bit_set.cpp
-      tests/chars.cpp
-      tests/check.hpp
-      tests/checked.cpp
-      tests/defer.cpp
-      tests/filesystem.cpp
-      tests/dequeue.cpp
-      tests/format.cpp
-      tests/hash.cpp
-      tests/hash_set.cpp
-      tests/hash_table.cpp
-      tests/heap.cpp
-      tests/io.cpp
-      tests/thread_pool.cpp
-      tests/linked_list.cpp
-      tests/main.cpp
-      tests/math.cpp
-      tests/mem/aligned_alloc.cpp
-      tests/mem/allocator.cpp
-      tests/mem/arena.cpp
-      tests/mem/bump.cpp
-      tests/mem/common.cpp
-      tests/mem/flat_pool.cpp
-      tests/mem/memory_debugger.cpp
-      tests/mem/offset.cpp
-      tests/mem/virtual_memory.cpp
-      tests/mem/temporary_storage.cpp
-      tests/meta.cpp
-      tests/panic.cpp
-      tests/parse.cpp
-      tests/posix.cpp
-      tests/print.cpp
-      tests/queue.cpp
-      tests/random.cpp
-      tests/red_black_tree.cpp
-      tests/slice.cpp
-      tests/sleep.cpp
-      tests/sort.cpp
-      tests/source_code_location.cpp
-      tests/spin_lock.cpp
-      tests/stack_trace.cpp
-      tests/stack.cpp
-      tests/string.cpp
-      tests/string_view.cpp
-      tests/sync.cpp
-      tests/thread.cpp
-      tests/time.cpp
-      tests/type_info.cpp
-      tests/types.cpp
-      tests/unicode.cpp
-      tests/windows.cpp
-  )
-
-  add_executable(nostd_tests ${NOSTD_TESTS})
-  target_link_libraries(nostd_tests PRIVATE nostd::nostd)
-  nostd_set_private_compile_options(nostd_tests)
-  add_test(NAME nostd_tests COMMAND nostd_tests)
-  set_tests_properties(nostd_tests PROPERTIES TIMEOUT 120)
-
-  source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${NOSTD_ALL_FILES} ${NOSTD_TESTS})
+  source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${NOSTD_ALL_FILES})
+  add_subdirectory(tests)
 endif()

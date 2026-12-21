@@ -15,6 +15,7 @@ void report_failure(const char *expression, const char *file, int line) noexcept
 
 void test_algorithm();
 void test_any();
+void test_args();
 void test_aligned_alloc();
 void test_array();
 void test_binary_tree();
@@ -72,6 +73,7 @@ void test_thread_pool();
 int main() {
     test_algorithm();
     test_any();
+    test_args();
     test_aligned_alloc();
     test_array();
     test_binary_tree();
