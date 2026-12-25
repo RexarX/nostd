@@ -287,44 +287,28 @@ constexpr void replace_matches(
         Basic_String_View<T> pattern,
         Basic_String_View<T> replacement,
         usize new_size) noexcept {
-    if (replacement.size <= pattern.size) {
-        usize write = 0;
-        usize read  = 0;
-        while (true) {
-            const Find_Index match = find_index(create_string_view(data, *size), pattern, read);
-            if (!match.found) {
-                move(data + write, data + read, *size - read);
-                write += *size - read;
-                break;
-            }
-
-            const usize gap = match.index - read;
-            move(data + write, data + read, gap);
-            write += gap;
-            copy(data + write, replacement.data, replacement.size);
-            write += replacement.size;
-            read = match.index + pattern.size;
-        }
-        *size = write;
-        return;
+    // Shift growing input aside so matching always proceeds from the left.
+    T *source = data;
+    if (new_size > *size) {
+        source += new_size - *size;
+        move(source, data, *size);
     }
 
-    usize gap_end   = *size;
-    usize write_end = new_size;
-    while (true) {
-        NOSTD_ASSERT(write_end >= gap_end);
-        const Find_Index match = find_index_from_right(create_string_view(data, gap_end), pattern);
+    const auto text = create_string_view(source, *size);
+    usize write = 0;
+    usize read  = 0;
+    while (read < text.size) {
+        const Find_Index match = find_index(text, pattern, read);
         if (!match.found) break;
 
-        const usize match_end = match.index + pattern.size;
-        const usize tail      = gap_end - match_end;
-        write_end -= tail;
-        move(data + write_end, data + match_end, tail);
-        write_end -= replacement.size;
-        copy(data + write_end, replacement.data, replacement.size);
-        gap_end = match.index;
+        const usize gap = match.index - read;
+        move(data + write, source + read, gap);
+        write += gap;
+        copy(data + write, replacement.data, replacement.size);
+        write += replacement.size;
+        read = match.index + pattern.size;
     }
-    NOSTD_ASSERT(write_end == gap_end);
+    move(data + write, source + read, text.size - read);
     *size = new_size;
 }
 
@@ -581,15 +565,16 @@ constexpr void append(Basic_String<T> *string, Identity<Basic_String_View<T>> te
         return;
     }
 
-    detail::remember_allocator(string);
-    const usize allocation            = string->data == nullptr ? 0 : string->capacity + 1;
-    detail::Borrowed_Text<T> borrowed = detail::borrow_text(
-            string->allocator, string->data, allocation, text.data, text.size);
-    detail::reserve_extra(string, borrowed.size);
-    copy(string->data + string->size, borrowed.data, borrowed.size);
-    string->size += borrowed.size;
+    if (text.size > string->capacity - string->size) {
+        const usize allocation = string->data == nullptr ? 0 : string->capacity + 1;
+        const bool aliases     = elements_overlap(string->data, allocation, text.data, text.size);
+        const usize offset     = aliases ? static_cast<usize>(text.data - string->data) : 0;
+        detail::reserve_extra(string, text.size);
+        if (aliases) text.data = string->data + offset;
+    }
+    move(string->data + string->size, text.data, text.size);
+    string->size += text.size;
     detail::terminate(string);
-    detail::release_text(&borrowed);
 }
 
 template <Is_Character T>

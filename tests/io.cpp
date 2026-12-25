@@ -5,6 +5,9 @@
 #include "check.hpp"
 
 #if NOSTD_OS_WINDOWS
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #else
 #include <unistd.h>
@@ -30,18 +33,14 @@ void test_io() {
     CHECK(out != native::INVALID_HANDLE);
     const bool cleared = SetStdHandle(STD_OUTPUT_HANDLE, nullptr) != 0;
     CHECK(cleared);
-    if (!cleared) {
-        return;
-    }
+    if (!cleared) return;
     CHECK(!flush_stdout());
     CHECK(SetStdHandle(STD_OUTPUT_HANDLE, out) != 0);
 #else
     const native::File_Handle out = get_native_handle(STDOUT);
     const int saved               = ::dup(out);
     CHECK(saved >= 0);
-    if (saved < 0) {
-        return;
-    }
+    if (saved < 0) return;
     CHECK(::close(out) == 0);
     CHECK(!flush_stdout());
     CHECK(::dup2(saved, out) == out);

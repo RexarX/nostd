@@ -241,6 +241,17 @@ template <typename Entry, typename Key, typename Equal>
             equal);
 }
 
+// Sorting moves each slot index with its key. Only the reverse mapping changes.
+template <typename Entry>
+constexpr void update_entry_indices(const nostd::Array<Entry> &entries, nostd::Array<u32> *slots) noexcept {
+    NOSTD_ASSERT(slots != nullptr);
+    for (usize index = 0; index < entries.size; index += 1) {
+        const u32 slot = entries.data[index].slot;
+        NOSTD_ASSERT(slot < slots->size);
+        slots->data[slot] = static_cast<u32>(index) + HASH_SLOT_FIRST_LIVE;
+    }
+}
+
 template <typename Entry>
 constexpr void rehash(
         nostd::Array<Entry> *entries,

@@ -6,7 +6,7 @@
 #include <nostd/mem/allocator.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/format.hpp>
+#include <nostd/detail/format_string.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/types.hpp>

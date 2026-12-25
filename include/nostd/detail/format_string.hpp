@@ -8,6 +8,26 @@ namespace nostd {
 struct Allocator;
 enum class Standard_Stream : u8;
 
+template <Is_Character Char>
+struct Basic_Format_Buffer;
+
+using Format_Buffer = Basic_Format_Buffer<char>;
+
+enum class Int_Base : u8 {
+    DECIMAL,
+    BINARY,
+    OCT,
+    HEX,
+};
+
+struct Integer_Spec {
+    Int_Base base = Int_Base::DECIMAL;
+    u8 min_digits = 0;
+    bool upper    = false;
+    bool prefix   = false;
+    bool plus     = false;
+};
+
 enum class Format_Error : u8 {
     NONE,
     MISSING_ARGUMENT,

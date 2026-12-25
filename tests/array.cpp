@@ -248,6 +248,18 @@ void test_array() {
     destroy(&tail);
     destroy(&fit_arena);
 
+    alignas(int) u8 append_storage[64] = {};
+    Bump append_bump;
+    init(&append_bump, append_storage, sizeof(append_storage));
+    Array<int> repeated;
+    init(&repeated, 2, to_allocator(&append_bump));
+    append(&repeated, 1);
+    append(&repeated, 2);
+    append(&repeated, create_slice(repeated.data + 1, 1));
+    CHECK(repeated.size == 3 && repeated[2] == 2);
+    CHECK(get_used_bytes(append_bump) == repeated.capacity * sizeof(int));
+    destroy(&repeated);
+
     alignas(int) u8 blocked_storage[sizeof(int) * 5];
     Bump blocked_bump{};
     init(&blocked_bump, blocked_storage, sizeof(blocked_storage));

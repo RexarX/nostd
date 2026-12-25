@@ -4,7 +4,7 @@
 #include <nostd/array.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/format.hpp>
+#include <nostd/detail/format_string.hpp>
 #include <nostd/hash.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/meta.hpp>
@@ -212,24 +212,10 @@ template <Is_Trivial_Value T>
 constexpr void clear(Binary_Tree<T> *tree) noexcept {
     NOSTD_ASSERT(tree != nullptr);
 
-    tree->size = 0;
-    tree->root = 0;
-    if (tree->nodes.size <= 1) {
-        tree->free_head = 0;
-        return;
-    }
-
-    Binary_Tree_Node<T> *nodes = tree->nodes.data;
-    const usize last = tree->nodes.size - 1;
-    for (usize index = 1; index < last; index += 1) {
-        nodes[index].left   = static_cast<u32>(index + 1);
-        nodes[index].right  = 0;
-        nodes[index].parent = 0;
-    }
-    nodes[last].left   = 0;
-    nodes[last].right  = 0;
-    nodes[last].parent = 0;
-    tree->free_head = 1;
+    clear(&tree->nodes);
+    tree->size      = 0;
+    tree->root      = 0;
+    tree->free_head = 0;
 }
 
 template <Is_Trivial_Value T>

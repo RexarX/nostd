@@ -4,7 +4,7 @@
 #include <nostd/array.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/format.hpp>
+#include <nostd/detail/format_string.hpp>
 #include <nostd/hash.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/meta.hpp>
@@ -176,28 +176,9 @@ template <Is_Trivial_Value T>
 constexpr void clear(Linked_List<T> *list) noexcept {
     NOSTD_ASSERT(list != nullptr);
 
-    list->size = 0;
-    if (list->nodes.size == 0) {
-        list->free_head = 0;
-        return;
-    }
-
-    Linked_List_Node<T> *nodes = list->nodes.data;
-    nodes[0].next     = 0;
-    nodes[0].previous = 0;
-    if (list->nodes.size == 1) {
-        list->free_head = 0;
-        return;
-    }
-
-    const usize last = list->nodes.size - 1;
-    for (usize index = 1; index < last; index += 1) {
-        nodes[index].next     = static_cast<u32>(index + 1);
-        nodes[index].previous = 0;
-    }
-    nodes[last].next     = 0;
-    nodes[last].previous = 0;
-    list->free_head = 1;
+    clear(&list->nodes);
+    list->size      = 0;
+    list->free_head = 0;
 }
 
 template <Is_Trivial_Value T>

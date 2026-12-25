@@ -1,5 +1,6 @@
-#include <nostd/format.hpp>
 #include <nostd/time.hpp>
+
+#include <nostd/format.hpp>
 
 #include "check.hpp"
 

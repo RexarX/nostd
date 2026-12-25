@@ -1,10 +1,11 @@
 #include <nostd/bit.hpp>
 #include <nostd/format.hpp>
+#include <nostd/meta.hpp>
 #include <nostd/parse.hpp>
 #include <nostd/random.hpp>
 #include <nostd/string.hpp>
 
-#include <charconv>
+#include <stdlib.h>
 
 #include "check.hpp"
 
@@ -12,18 +13,20 @@ using namespace nostd;
 
 namespace {
 
-template <typename T>
+template <Is_Integer T>
 void check_integer(const char *text, u32 base, T expected) {
     const Parse_Result<T, char> parsed = parse_integer<T>(String_View{text}, base);
     CHECK(parsed.error == Parse_Error::NONE);
     CHECK(parsed.value == expected);
     CHECK(is_empty(parsed.remainder));
 
-    if (text[0] == '+') return;
-    T oracle = {};
-    const std::from_chars_result chars = std::from_chars(text, text + cstring_length(text), oracle, static_cast<int>(base));
-    CHECK(chars.ec == std::errc{});
-    CHECK(oracle == expected);
+    char *end = nullptr;
+    if constexpr (Is_Signed_Integer<T>) {
+        CHECK(strtoll(text, &end, static_cast<int>(base)) == expected);
+    } else {
+        CHECK(strtoull(text, &end, static_cast<int>(base)) == expected);
+    }
+    CHECK(end != text && *end == '\0');
 }
 
 template <typename T>
@@ -156,9 +159,5 @@ void test_parse() {
     const Parse_Result<f64, char> many = parse_float<f64>(create_string_view(long_digits, 810));
     CHECK(many.error == Parse_Error::OUT_OF_RANGE);
 
-    const char *sample = "123.456";
-    f64 from_chars_value = 0;
-    const std::from_chars_result chars = std::from_chars(sample, sample + 7, from_chars_value);
-    CHECK(chars.ec == std::errc{});
-    CHECK(parse_float<f64>(String_View{sample}).value == from_chars_value);
+    check_float("123.456", strtod("123.456", nullptr));
 }

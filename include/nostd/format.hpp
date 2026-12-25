@@ -74,13 +74,6 @@ using Format_Text = Basic_Format_Text<char, Capacity>;
 
 using Temporary_Format = Basic_Temporary_Format<char>;
 
-enum class Int_Base : u8 {
-    DECIMAL,
-    BINARY,
-    OCT,
-    HEX,
-};
-
 enum class Float_Notation : u8 {
     GENERAL,
     FIXED,
@@ -92,14 +85,6 @@ enum class Format_Align : u8 {
     LEFT,
     RIGHT,
     CENTER,
-};
-
-struct Integer_Spec {
-    Int_Base base = Int_Base::DECIMAL;
-    u8 min_digits = 0;
-    bool upper    = false;
-    bool prefix   = false;
-    bool plus     = false;
 };
 
 // Exponent text is "1e+5", not "1e+05". -0 keeps its sign. nan does not. inf does.

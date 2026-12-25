@@ -48,6 +48,14 @@ constexpr void heap_sort(T *data, usize size, const Less &less) noexcept;
 
 namespace detail {
 
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr T *allocate_sort_buffer(Allocator allocator, usize count) noexcept {
+    if consteval {
+        return comptime_allocate<T>(count);
+    }
+    return allocate_array_uninitialized<T>(allocator, count);
+}
+
 struct Sort_Less_Than {
     template <typename T>
     [[nodiscard]] constexpr bool operator()(const T &left, const T &right) const noexcept {
@@ -495,7 +503,7 @@ constexpr void merge_at(
             less(data[right.base], data[left.base + left.length - 1]) &&
             !less(data[right.base + right.length - 1], data[left.base]);
     if (needs_buffer && *buffer == nullptr) {
-        *buffer = any_allocate_array<T>(allocator, capacity);
+        *buffer = allocate_sort_buffer<T>(allocator, capacity);
         if (*buffer == nullptr) [[unlikely]] {
             NOSTD_PANIC("Sort allocation failed!");
         }
@@ -560,8 +568,8 @@ template <Is_Trivial_Value T>
         counting_sort_bytes(data, size);
         return true;
     } else {
-        constexpr u32 passes        = static_cast<u32>(sizeof(T));
-        usize histogram[8][256]     = {};
+        constexpr u32 passes         = static_cast<u32>(sizeof(T));
+        usize histogram[passes][256] = {};
         for (usize index = 0; index < size; index += 1) {
             const auto key = to_radix_key(data[index]);
             for (u32 pass = 0; pass < passes; pass += 1) {
@@ -569,17 +577,21 @@ template <Is_Trivial_Value T>
             }
         }
 
-        T *buffer = any_allocate_array<T>(allocator, size);
-        if (buffer == nullptr) [[unlikely]] {
-            return false;
-        }
-
         T *source     = data;
-        T *dest       = buffer;
+        T *dest       = nullptr;
+        T *buffer     = nullptr;
         bool in_place = true;
         for (u32 pass = 0; pass < passes; pass += 1) {
             const auto first_key = to_radix_key(source[0]);
             if (histogram[pass][radix_byte(first_key, pass * 8u)] == size) continue;
+
+            if (buffer == nullptr) {
+                buffer = allocate_sort_buffer<T>(allocator, size);
+                if (buffer == nullptr) [[unlikely]] {
+                    return false;
+                }
+                dest = buffer;
+            }
 
             usize offset[256];
             offset[0] = 0;
@@ -722,7 +734,7 @@ constexpr void merge_sort(T *data, usize size, const Less &less, Allocator alloc
     }
     if (size <= INSERTION_SORT_THRESHOLD) return;
 
-    T *buffer = any_allocate_array<T>(allocator, size);
+    T *buffer = detail::allocate_sort_buffer<T>(allocator, size);
     if (buffer == nullptr) [[unlikely]] {
         NOSTD_PANIC("Sort allocation failed!");
     }

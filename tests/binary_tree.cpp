@@ -207,7 +207,10 @@ void test_binary_tree() {
     Binary_Tree<int> fresh{};
     CHECK(insert(&fresh, 1).inserted);
     CHECK(insert(&fresh, 2).inserted);
+    const usize capacity_before_clear = fresh.nodes.capacity;
     clear(&fresh);
+    CHECK(fresh.nodes.size == 0 && fresh.free_head == 0);
+    CHECK(fresh.nodes.capacity == capacity_before_clear);
     CHECK(is_valid(fresh));
     CHECK(insert(&fresh, 3).inserted);
     CHECK(is_valid(fresh));

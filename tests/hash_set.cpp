@@ -13,11 +13,6 @@ using namespace nostd;
 
 namespace {
 
-struct Point {
-    s32 x = 0;
-    s32 y = 0;
-};
-
 struct Ranked {
     s32 group = 0;
     s32 order = 0;
@@ -67,20 +62,12 @@ struct Id_Equal {
     }
 };
 
-[[nodiscard]] constexpr bool operator==(Point left, Point right) noexcept {
-    return left.x == right.x && left.y == right.y;
-}
-
 [[nodiscard]] constexpr bool operator==(Ranked left, Ranked right) noexcept {
     return left.group == right.group && left.order == right.order;
 }
 
 [[nodiscard]] constexpr bool operator==(Label left, Label right) noexcept {
     return left.id == right.id && left.tag == right.tag;
-}
-
-[[nodiscard]] constexpr u64 hash(Point value) noexcept {
-    return hash_fields(value.x, value.y);
 }
 
 [[nodiscard]] constexpr u64 hash(Ranked value) noexcept {
@@ -220,6 +207,8 @@ void test_hash_set() {
     CHECK(add(&ordered, 2));
     CHECK(add(&ordered, 1));
     CHECK(add(&ordered, 3));
+    CHECK(add(&ordered, 4));
+    CHECK(remove(&ordered, 4));
     CHECK(!is_sorted(ordered));
     const u64 ordered_hash = hash(ordered);
     sort(&ordered);
@@ -228,8 +217,8 @@ void test_hash_set() {
     CHECK(to_string_view(format<32>("%", ordered)) == "{1, 2, 3}");
     stable_sort(&ordered, greater_int);
     CHECK(is_sorted(ordered, greater_int));
+    CHECK(ordered.slots_filled == 4 && is_valid(ordered));
     CHECK(to_string_view(format<32>("%", ordered)) == "{3, 2, 1}");
-    CHECK(is_valid(ordered));
     destroy(&ordered);
 
     Hash_Set<Ranked> ranked{};
@@ -237,6 +226,12 @@ void test_hash_set() {
     CHECK(add(&ranked, Ranked{1, 1}));
     CHECK(add(&ranked, Ranked{2, 2}));
     CHECK(add(&ranked, Ranked{1, 2}));
+    CHECK(!add(&ranked, Ranked{1, 2}));
+    CHECK(contains(ranked, Ranked{1, 2}));
+    CHECK(!contains(ranked, Ranked{1, 3}));
+    const Ranked *found = find(ranked, Ranked{1, 2});
+    CHECK(found != nullptr && found->order == 2);
+    CHECK(is_valid(ranked));
     stable_sort(&ranked, group_less);
     CHECK(is_sorted(ranked, group_less));
     s32 seen[4] = {};
@@ -287,17 +282,6 @@ void test_hash_set() {
     CHECK(contains(collided, 31));
     CHECK(is_valid(collided));
     destroy(&collided);
-
-    Hash_Set<Point> points{};
-    CHECK(add(&points, Point{1, 2}));
-    CHECK(add(&points, Point{2, 1}));
-    CHECK(!add(&points, Point{1, 2}));
-    CHECK(contains(points, Point{1, 2}));
-    CHECK(!contains(points, Point{2, 2}));
-    const Point *point = find(points, Point{1, 2});
-    CHECK(point != nullptr && point->y == 2);
-    CHECK(is_valid(points));
-    destroy(&points);
 
     Hash_Set<Label, Id_Hash, Id_Equal> labels{};
     CHECK(add(&labels, Label{1, 10}));

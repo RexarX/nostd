@@ -169,6 +169,7 @@ void test_linked_list() {
     CHECK(is_empty(values));
     CHECK(get_first(values) == 0);
     CHECK(values.nodes.capacity == capacity);
+    CHECK(values.nodes.size == 0 && values.free_head == 0);
     CHECK(append(&values, 5) != 0);
     destroy(&values);
     CHECK(values.nodes.data == nullptr);

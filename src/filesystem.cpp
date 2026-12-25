@@ -24,12 +24,17 @@ namespace {
 
 constexpr usize FILE_READ_MINIMUM = 4096;
 
-[[nodiscard]] File_Error read_rest(File *file, String *out) noexcept {
+[[nodiscard]] File_Error read_rest(File *file, String *out, bool from_start) noexcept {
     u64 reported = 0;
-    const bool known_size = get_size(*file, &reported) == File_Error::NONE && reported > 0 && reported <= USIZE_MAX;
-    if (known_size) reserve(out, static_cast<usize>(reported));
+    u64 position = 0;
+    bool probing = false;
+    if (get_size(*file, &reported) == File_Error::NONE && reported > 0 &&
+            (from_start || get_position(*file, &position) == File_Error::NONE) &&
+            position < reported && reported - position < USIZE_MAX) {
+        reserve(out, static_cast<usize>(reported - position));
+        probing = true;
+    }
 
-    bool probing = known_size;
     while (true) {
         if (out->capacity == 0) {
             u8 extra  = 0;
@@ -261,7 +266,9 @@ File_Error read_entire_file(String_View path, String *out, Allocator allocator) 
     const File_Error opened = native::open_file(&file, path, File_Mode::READ, true);
     if (opened != File_Error::NONE) return opened;
 
-    const File_Error error = read_entire_file(&file, out, allocator);
+    init(out, allocator);
+    const File_Error error = read_rest(&file, out, true);
+    if (error != File_Error::NONE) destroy(out);
     close(&file);
     return error;
 }
@@ -274,12 +281,9 @@ File_Error read_entire_file(File *file, String *out, Allocator allocator) noexce
     NOSTD_ASSERT(is_valid(allocator));
 
     init(out, allocator);
-    const File_Error error = read_rest(file, out);
-    if (error != File_Error::NONE) {
-        destroy(out);
-        return error;
-    }
-    return File_Error::NONE;
+    const File_Error error = read_rest(file, out, false);
+    if (error != File_Error::NONE) destroy(out);
+    return error;
 }
 
 File_Error write_entire_file(String_View path, const void *data, usize bytes) noexcept {
@@ -564,22 +568,14 @@ namespace {
 [[nodiscard]] File_Error fill_reader(Buffered_Reader *reader) noexcept {
     if (reader->error != File_Error::NONE) return reader->error;
 
-    if (reader->start == reader->end) {
-        reader->start = 0;
-        reader->end   = 0;
-    } else if (reader->start > 0) {
-        const usize count = reader->end - reader->start;
-        move_memory(reader->data, reader->data + reader->start, count);
-        reader->start = 0;
-        reader->end   = count;
-    }
-
-    if (reader->end == reader->capacity) return File_Error::NONE;
+    NOSTD_ASSERT(reader->start == reader->end);
+    reader->start = 0;
+    reader->end   = 0;
 
     usize got              = 0;
-    const File_Error error = read(reader->file, reader->data + reader->end, reader->capacity - reader->end, &got);
+    const File_Error error = read(reader->file, reader->data, reader->capacity, &got);
     if (error != File_Error::NONE) return detail::keep_error(&reader->error, error);
-    reader->end += got;
+    reader->end = got;
     return File_Error::NONE;
 }
 
@@ -623,7 +619,6 @@ bool read_line(Buffered_Reader *reader, String *line) noexcept {
     clear(line);
     if (reader->error != File_Error::NONE) return false;
 
-    bool any = false;
     while (true) {
         usize index = reader->start;
         while (index < reader->end) {
@@ -645,13 +640,12 @@ bool read_line(Buffered_Reader *reader, String *line) noexcept {
             append(line, create_string_view(
                     reinterpret_cast<const char *>(reader->data + reader->start),
                     reader->end - reader->start));
-            any           = true;
             reader->start = reader->end;
         }
 
         const File_Error error = fill_reader(reader);
         if (error != File_Error::NONE) return false;
-        if (reader->start == reader->end) return any || line->size > 0;
+        if (reader->start == reader->end) return line->size > 0;
     }
 }
 

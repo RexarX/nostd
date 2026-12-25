@@ -3,8 +3,8 @@
 #include <nostd/algorithm.hpp>
 #include <nostd/array.hpp>
 #include <nostd/assert.hpp>
+#include <nostd/detail/format_string.hpp>
 #include <nostd/detail/hash_slots.hpp>
-#include <nostd/format.hpp>
 #include <nostd/hash.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/meta.hpp>
@@ -211,9 +211,9 @@ constexpr void sort(
     NOSTD_ASSERT(table != nullptr);
     if (table->entries.size <= 1) return;
 
-    const detail::Hash_Entry_Less<Less> by_key{.less = less};
+    const detail::Hash_Entry_Less<Less> by_key = {.less = less};
     sort(&table->entries, by_key, allocator);
-    detail::rehash(&table->entries, &table->slots, &table->slots_filled, table->slots.size);
+    detail::update_entry_indices(table->entries, &table->slots);
 }
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
@@ -232,9 +232,9 @@ constexpr void stable_sort(
     NOSTD_ASSERT(table != nullptr);
     if (table->entries.size <= 1) return;
 
-    const detail::Hash_Entry_Less<Less> by_key{.less = less};
+    const detail::Hash_Entry_Less<Less> by_key = {.less = less};
     stable_sort(&table->entries, by_key, allocator);
-    detail::rehash(&table->entries, &table->slots, &table->slots_filled, table->slots.size);
+    detail::update_entry_indices(table->entries, &table->slots);
 }
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>

@@ -28,6 +28,9 @@ consteval bool comptime_static_string() noexcept {
     }
 
     clear(&fixed);
+    append(&fixed, "aaa");
+    if (replace_all(&fixed, "aa", "XYZ") != 1 || !(fixed == "XYZa")) return false;
+    clear(&fixed);
     append(&fixed, "aba");
     if (replace_all(&fixed, "a", "A") != 2 || !(fixed == "AbA")) return false;
     if (format_append(&fixed, "=%", 3) != Format_Error::NONE || !(fixed == "AbA=3")) return false;
@@ -98,6 +101,12 @@ void test_string() {
     CHECK(text == "hello");
     CHECK(count(text, 'l') == 2);
     CHECK(count(text, 'z') == 0);
+
+    String overlap = create_string("aaaaa");
+    CHECK(replace_all(&overlap, "aa", "WXYZ") == 2);
+    CHECK(overlap == "WXYZWXYZa" && overlap.data[9] == '\0');
+    destroy(&overlap);
+
     String same = create_string("hello");
     CHECK(text == same);
     destroy(&same);
@@ -215,8 +224,21 @@ void test_string() {
     CHECK(fitted.data[fitted.size] == '\0');
     destroy(&fitted);
 
+    u8 append_storage[64] = {};
+    Bump append_bump;
+    init(&append_bump, append_storage, sizeof(append_storage));
+    String repeated;
+    init(&repeated, to_allocator(&append_bump), 8);
+    append(&repeated, "abcd");
+    append(&repeated, to_string_view(repeated));
+    CHECK(get_used_bytes(append_bump) == 9);
+    append(&repeated, create_string_view(repeated.data + 2, 4));
+    CHECK(repeated == "abcdabcdcdab");
+    CHECK(get_used_bytes(append_bump) == repeated.capacity + 1);
+    destroy(&repeated);
+
     alignas(char) u8 blocked_storage[8];
-    Bump blocked_bump{};
+    Bump blocked_bump;
     init(&blocked_bump, blocked_storage, sizeof(blocked_storage));
     String blocked{};
     init_with_allocator(&blocked, to_allocator(&blocked_bump));
@@ -290,6 +312,18 @@ void test_string() {
     Array<String_View> empty_split = split(String_View{}, ',');
     CHECK(empty_split.size == 1 && is_empty(empty_split[0]));
     destroy(&empty_split);
+
+    Static_String<8> sorted;
+    append(&sorted, "cba");
+    sort(&sorted);
+    CHECK(sorted == "abc");
+    CHECK(is_sorted(sorted));
+
+    String owned = create_string("zyx");
+    stable_sort(&owned);
+    CHECK(owned == "xyz");
+    CHECK(is_sorted(owned));
+    destroy(&owned);
 
     String endings = create_string("a\r\nb\rc\n");
     normalize_line_endings(&endings);

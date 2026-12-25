@@ -8,11 +8,12 @@
 #include <nostd/bit.hpp>
 #include <nostd/floats.hpp>
 #include <nostd/format.hpp>
+#include <nostd/meta.hpp>
 #include <nostd/types.hpp>
 
-#include <charconv>
-#include <cstring>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "check.hpp"
 
@@ -81,6 +82,11 @@ constexpr bool format_checks_work() noexcept {
 
 namespace {
 
+#ifdef __MINGW32__
+// MinGW's default UCRT printf rounds ties away from zero.
+constexpr auto snprintf = __mingw_snprintf;
+#endif
+
 void normalize_exponent(char *text) noexcept {
     char *mark = strchr(text, 'e');
     if (mark == nullptr) return;
@@ -116,27 +122,48 @@ bool is_finite_float(T value) noexcept {
     }
 }
 
-template <typename T>
+template <Is_Floating T>
 bool check_shortest(T value) noexcept {
-    char expected[192] = {};
-    const std::to_chars_result result = std::to_chars(expected, expected + sizeof(expected) - 1, value);
-    if (result.ec != std::errc{}) return false;
-    *result.ptr = '\0';
-    const auto text = format<96>("%", as_shortest(value));
-    return match_float(to_string_view(text), expected);
+    const auto text        = format<96>("%", as_shortest(value));
+    const auto round_trips = [value](const char *candidate) {
+        if constexpr (Is_Same<T, f32>) return strtof(candidate, nullptr) == value;
+        else return strtod(candidate, nullptr) == value;
+    };
+
+    // Find the first decimal precision that round-trips, then prefer fixed on a tie.
+    char scientific[32] = {};
+    for (int precision = 0; precision <= 16; precision += 1) {
+        const int length = snprintf(scientific, sizeof(scientific), "%.*e", precision, value);
+        if (length <= 0 || length >= static_cast<int>(sizeof(scientific))) return false;
+        char *mark = strchr(scientific, 'e');
+        if (mark == nullptr) return false;
+        // At powers of two the rounding interval is wider above the magnitude.
+        if (!round_trips(scientific)) {
+            if (mark[-1] == '9') continue;
+            mark[-1] += 1;
+            if (!round_trips(scientific)) continue;
+        }
+        const int exponent = atoi(mark + 1);
+        const int places   = precision > exponent ? precision - exponent : 0;
+        char fixed[32] = {};
+        const int size = snprintf(fixed, sizeof(fixed), "%.*f", places, value);
+        if (size <= 0) return false;
+        if (size > length) return match_float(to_string_view(text), scientific);
+        if (!round_trips(fixed)) {
+            if (fixed[size - 1] == '9') continue;
+            fixed[size - 1] += 1;
+            if (!round_trips(fixed)) return false;
+        }
+        return match_float(to_string_view(text), fixed);
+    }
+    return false;
 }
 
 bool check_fixed(f64 value, int precision) noexcept {
     if (value >= F64_TWO_POW_64 || value <= -F64_TWO_POW_64) return true;
     char expected[192] = {};
-    const std::to_chars_result result = std::to_chars(
-            expected,
-            expected + sizeof(expected) - 1,
-            value,
-            std::chars_format::fixed,
-            precision);
-    if (result.ec != std::errc{}) return false;
-    *result.ptr = '\0';
+    const int size     = snprintf(expected, sizeof(expected), "%.*f", precision, value);
+    if (size < 0 || size >= static_cast<int>(sizeof(expected))) return false;
     Float_Spec spec{};
     spec.notation   = Float_Notation::FIXED;
     spec.precision  = static_cast<u8>(precision);
@@ -147,14 +174,8 @@ bool check_fixed(f64 value, int precision) noexcept {
 
 bool check_scientific(f64 value, int precision) noexcept {
     char expected[192] = {};
-    const std::to_chars_result result = std::to_chars(
-            expected,
-            expected + sizeof(expected) - 1,
-            value,
-            std::chars_format::scientific,
-            precision);
-    if (result.ec != std::errc{}) return false;
-    *result.ptr = '\0';
+    const int size     = snprintf(expected, sizeof(expected), "%.*e", precision, value);
+    if (size < 0 || size >= static_cast<int>(sizeof(expected))) return false;
 
     Float_Spec spec{};
     spec.notation   = Float_Notation::SCIENTIFIC;
@@ -392,6 +413,7 @@ void test_format() {
 
     CHECK(to_string_view(format("%", as_shortest(10.0))) == "10");
     CHECK(to_string_view(format("%", as_shortest(0.1))) == "0.1");
+    CHECK(to_string_view(format("%", as_shortest(0x1p-24))) == "5.960464477539063e-8");
     CHECK(to_string_view(format("%", as_shortest(-0.0))) == "-0");
     CHECK(float_to_decimal(bit_cast<f64>(u64{0x7FF8000000000000ull})).nan);
     CHECK(!float_to_decimal(bit_cast<f64>(u64{0xFFF8000000000000ull})).negative);

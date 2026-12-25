@@ -2,7 +2,7 @@
 
 #include <nostd/array.hpp>
 #include <nostd/assert.hpp>
-#include <nostd/format.hpp>
+#include <nostd/detail/format_string.hpp>
 #include <nostd/hash.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/meta.hpp>

@@ -36,6 +36,7 @@ void test_checked();
 void test_string_view();
 void test_slice();
 void test_sort();
+void test_sort_scalar();
 void test_filesystem();
 void test_posix();
 void test_windows();
@@ -94,6 +95,7 @@ int main() {
     test_string_view();
     test_slice();
     test_sort();
+    test_sort_scalar();
     test_filesystem();
     test_posix();
     test_windows();

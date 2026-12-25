@@ -82,6 +82,10 @@ void test_string_view() {
     CHECK(String_View{"ab"} != "a");
     CHECK(!(String_View{"ab"} != "ab"));
 
+    CHECK(is_sorted(String_View{"abc"}));
+    CHECK(!is_sorted(String_View{"ba"}));
+    CHECK(is_sorted(String_View{"cba"}, [](char left, char right) { return right < left; }));
+
     CHECK(wildcard_match(String_View{"cat"}, "c?t"));
     CHECK(wildcard_match(String_View{"catalog"}, "c*g"));
     CHECK(wildcard_match(String_View{"frog"}, "fr[oa]g"));

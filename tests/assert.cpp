@@ -104,6 +104,10 @@ void test_assert() {
     CHECK(g_has_message);
     CHECK(create_string_view(g_message, g_message_size) == "bad 7!");
 
+    const char *label = "key";
+    NOSTD_VERIFY(false, "%=% % % %", label, -2, u8{3}, 'x', true);
+    CHECK(create_string_view(g_message, g_message_size) == "key=-2 3 x true");
+
     NOSTD_VERIFY(false, "%% %", Diagnostic_Value{});
     CHECK(create_string_view(g_message, g_message_size) == "% custom");
     NOSTD_VERIFY(false, "");

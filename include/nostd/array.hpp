@@ -3,7 +3,7 @@
 #include <nostd/algorithm.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/format.hpp>
+#include <nostd/detail/format_string.hpp>
 #include <nostd/hash.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
@@ -307,30 +307,13 @@ constexpr void append(Array<T> *array, Slice<U> values) noexcept {
         NOSTD_PANIC("Array count is too large for element size!");
     }
 
-    const bool overlaps = elements_overlap(array->data, array->capacity, values.data, values.size);
-    if (overlaps) [[unlikely]] {
-        if (array->size <= array->capacity && values.size <= array->capacity - array->size) {
-            move(array->data + array->size, values.data, values.size);
-            array->size += values.size;
-            return;
-        }
-
-        detail::remember_allocator(array);
-        T *owned = any_allocate_array<T>(array->allocator, values.size);
-        if (owned == nullptr) [[unlikely]] {
-            NOSTD_PANIC("Array allocation failed!");
-        }
-        copy(owned, values.data, values.size);
-
+    if (values.size > array->capacity - array->size) {
+        const bool aliases = elements_overlap(array->data, array->capacity, values.data, values.size);
+        const usize offset = aliases ? static_cast<usize>(values.data - array->data) : 0;
         detail::reserve_extra(array, values.size);
-        copy(array->data + array->size, owned, values.size);
-        array->size += values.size;
-        any_free_array(array->allocator, owned);
-        return;
+        if (aliases) values.data = array->data + offset;
     }
-
-    detail::reserve_extra(array, values.size);
-    copy(array->data + array->size, values.data, values.size);
+    move(array->data + array->size, values.data, values.size);
     array->size += values.size;
 }
 

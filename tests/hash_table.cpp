@@ -17,11 +17,6 @@ namespace {
 static_assert(detail::get_slot_count_for(45000000) == 67108864);
 static_assert(!detail::load_exceeded(45000000, 67108864));
 
-struct Point {
-    s32 x = 0;
-    s32 y = 0;
-};
-
 struct Ranked {
     s32 group = 0;
     s32 order = 0;
@@ -71,20 +66,12 @@ struct Id_Equal {
     }
 };
 
-[[nodiscard]] constexpr bool operator==(Point left, Point right) noexcept {
-    return left.x == right.x && left.y == right.y;
-}
-
 [[nodiscard]] constexpr bool operator==(Ranked left, Ranked right) noexcept {
     return left.group == right.group && left.order == right.order;
 }
 
 [[nodiscard]] constexpr bool operator==(Label left, Label right) noexcept {
     return left.id == right.id && left.tag == right.tag;
-}
-
-[[nodiscard]] constexpr u64 hash(Point value) noexcept {
-    return hash_fields(value.x, value.y);
 }
 
 [[nodiscard]] constexpr u64 hash(Ranked value) noexcept {
@@ -262,6 +249,8 @@ void test_hash_table() {
     add(&ordered, 2, 20);
     add(&ordered, 1, 10);
     add(&ordered, 3, 30);
+    add(&ordered, 4, 40);
+    CHECK(remove(&ordered, 4).removed);
     CHECK(!is_sorted(ordered));
     const u64 ordered_hash = hash(ordered);
     sort(&ordered);
@@ -272,6 +261,7 @@ void test_hash_table() {
     CHECK(*find(ordered, 2) == 20);
     stable_sort(&ordered, greater_int);
     CHECK(is_sorted(ordered, greater_int));
+    CHECK(ordered.slots_filled == 4 && is_valid(ordered));
     CHECK(to_string_view(format<64>("%", ordered)) == "{3: 30, 2: 20, 1: 10}");
     destroy(&ordered);
 
@@ -280,6 +270,10 @@ void test_hash_table() {
     add(&ranked, Ranked{1, 1}, 2);
     add(&ranked, Ranked{2, 2}, 3);
     add(&ranked, Ranked{1, 2}, 4);
+    CHECK(contains(ranked, Ranked{1, 2}));
+    CHECK(!contains(ranked, Ranked{1, 3}));
+    CHECK(*find(ranked, Ranked{2, 1}) == 1);
+    CHECK(is_valid(ranked));
     stable_sort(&ranked, group_less);
     CHECK(is_sorted(ranked, group_less));
     CHECK(is_valid(ranked));
@@ -351,15 +345,6 @@ void test_hash_table() {
     CHECK(contains(collided, 31));
     CHECK(is_valid(collided));
     destroy(&collided);
-
-    Hash_Table<Point, int> points{};
-    add(&points, Point{1, 2}, 3);
-    add(&points, Point{2, 1}, 4);
-    CHECK(contains(points, Point{1, 2}));
-    CHECK(!contains(points, Point{2, 2}));
-    CHECK(*find(points, Point{2, 1}) == 4);
-    CHECK(is_valid(points));
-    destroy(&points);
 
     Hash_Table<Label, int, Id_Hash, Id_Equal> labels{};
     add(&labels, Label{1, 10}, 5);

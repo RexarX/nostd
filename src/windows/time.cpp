@@ -7,7 +7,7 @@
 
 #include "../windows_api.hpp"
 
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_M_X64) && !defined(__SIZEOF_INT128__)
 #include <intrin.h>
 #endif
 

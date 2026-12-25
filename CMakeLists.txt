@@ -207,9 +207,7 @@ endfunction()
 
 # libc stays. libstdc++, libc++, and the MSVC C++ standard library do not.
 #
-# These flags are private. A dependent that uses the C++ standard library
-# keeps linking it. nostd_tests stays hosted because tests/format.cpp uses
-# <charconv> as an oracle.
+# Private flags let dependents keep their own C++ standard library.
 function(nostd_disable_cxx_stdlib target)
   if(MSVC)
     # cl.exe records the C++ standard library as /DEFAULTLIB inside each .obj.
@@ -217,11 +215,12 @@ function(nostd_disable_cxx_stdlib target)
     # A static library has no link step; consumers' own objects already name
     # the C runtime they were compiled with.
     target_compile_options(${target} PRIVATE /Zl)
-    if(NOT NOSTD_BUILD_SHARED)
+    get_target_property(target_type ${target} TYPE)
+    if(target_type STREQUAL "STATIC_LIBRARY")
       return()
     endif()
 
-    # /Zl also drops the C runtime directive. A shared library is linked here,
+    # /Zl also drops the C runtime directive. Shared libraries and executables link here,
     # so name the C runtime and vcruntime again. libcpmt / msvcprt stay off.
     get_property(runtime TARGET ${target} PROPERTY MSVC_RUNTIME_LIBRARY)
     if("${runtime}" STREQUAL "")

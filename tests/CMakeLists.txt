@@ -44,6 +44,8 @@ set(NOSTD_TESTS
     slice.cpp
     sleep.cpp
     sort.cpp
+    sort_random.hpp
+    sort_scalar.cpp
     source_code_location.cpp
     spin_lock.cpp
     stack.cpp
@@ -63,6 +65,7 @@ set(NOSTD_TESTS
 add_executable(nostd_tests ${NOSTD_TESTS})
 target_link_libraries(nostd_tests PRIVATE nostd::nostd)
 nostd_set_private_compile_options(nostd_tests)
+nostd_disable_cxx_stdlib(nostd_tests)
 set_target_properties(nostd_tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/tests"
 )

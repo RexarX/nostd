@@ -7,11 +7,6 @@
 
 namespace nostd {
 
-template <Is_Character Char>
-struct Basic_Format_Buffer;
-
-using Format_Buffer = Basic_Format_Buffer<char>;
-
 namespace detail {
 
 struct Diagnostic_Argument {
@@ -40,22 +35,21 @@ template <typename T>
 void write_diagnostic_argument(Format_Buffer *buffer, const volatile void *address) noexcept {
     const T &value = *const_cast<const T *>(static_cast<const volatile T *>(address));
     using Value = Remove_CV_Type<T>;
-    using Unit  = Remove_CV_Type<Remove_Pointer_Type<Value>>;
 
-    if constexpr (Is_Character<Value>) {
-        write_diagnostic_text(buffer, &value, 1, false);
-    } else if constexpr (Is_Array<Value> && requires { write_diagnostic_text(buffer, value, 0, false); }) {
-        constexpr usize count = sizeof(value) / sizeof(value[0]);
-        write_diagnostic_text(buffer, value, count - (value[count - 1] == 0), false);
-    } else if constexpr (Is_Pointer<Value> && Is_Character<Unit>) {
-        write_diagnostic_text(buffer, value, 0, true);
-    } else if constexpr (Is_Signed_Integer<Value>) {
+    if constexpr (Is_Signed_Integer<Value>) {
         write_diagnostic_scalar(buffer, static_cast<s64>(value));
     } else if constexpr (Is_Unsigned_Integer<Value>) {
         write_diagnostic_scalar(buffer, static_cast<u64>(value));
     } else if constexpr (Is_Bool<Value> || Is_Floating<Value> ||
                          Is_Same<Value, Format_Error> || Is_Same<Value, decltype(nullptr)>) {
         write_diagnostic_scalar<Value>(buffer, value);
+    } else if constexpr (Is_Character<Value>) {
+        write_diagnostic_text(buffer, &value, 1, false);
+    } else if constexpr (Is_Array<Value> && requires { write_diagnostic_text(buffer, value, 0, false); }) {
+        constexpr usize count = sizeof(value) / sizeof(value[0]);
+        write_diagnostic_text(buffer, value, count - (value[count - 1] == 0), false);
+    } else if constexpr (Is_Pointer<Value> && Is_Character<Remove_Pointer_Type<Value>>) {
+        write_diagnostic_text(buffer, value, 0, true);
     } else if constexpr ((Is_Pointer<Value> || Is_Array<Value>) &&
                          requires { static_cast<const void *>(value); }) {
         write_diagnostic_scalar(buffer, static_cast<const void *>(value));
