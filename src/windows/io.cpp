@@ -2,12 +2,12 @@
 
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/detail/string_view_type.hpp>
 #include <nostd/native.hpp>
 #include <nostd/slice.hpp>
 #include <nostd/types.hpp>
 #include <nostd/unicode.hpp>
 #include <nostd/windows.hpp>
+#include <nostd/detail/string_view_type.hpp>
 
 #include "../windows_api.hpp"
 
@@ -115,8 +115,8 @@ usize write(Standard_Stream stream, String_View text) noexcept {
         const Decoded decoded = decode_utf8(Slice<const char>{text.data + cursor, text.size - cursor});
         if (decoded.size == 0) break;
 
-        char16 units[2] = {};
-        const usize count = encode_utf16(decoded.code_point, Slice<char16>{units, 2});
+        char16 units[2]   = {};
+        const usize count = encode_utf16(decoded.code_point, {.data = units, .size = 2});
         if (count == 0) {
             cursor += decoded.size;
             continue;

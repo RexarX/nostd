@@ -3,10 +3,10 @@
 #include <nostd/algorithm.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/mem/allocator.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/slice.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/allocator.hpp>
 
 namespace nostd {
 

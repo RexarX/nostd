@@ -1,5 +1,7 @@
 #include <nostd/macos.hpp>
 
+#include <nostd/types.hpp>
+
 #include "posix/filesystem.hpp"
 
 #include <copyfile.h>

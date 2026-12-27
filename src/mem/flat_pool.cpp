@@ -1,10 +1,10 @@
 #include <nostd/mem/flat_pool.hpp>
 
 #include <nostd/assert.hpp>
-#include <nostd/mem/common.hpp>
-#include <nostd/mem/virtual_memory.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/platform.hpp>
+#include <nostd/mem/common.hpp>
+#include <nostd/mem/virtual_memory.hpp>
 
 namespace nostd {
 

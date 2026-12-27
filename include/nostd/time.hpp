@@ -6,10 +6,10 @@
 
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/detail/format_string.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/format_string.hpp>
 
 namespace nostd {
 

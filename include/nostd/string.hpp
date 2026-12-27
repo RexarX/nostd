@@ -6,8 +6,6 @@
 #include <nostd/checked.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
-#include <nostd/mem/allocator.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/slice.hpp>
@@ -15,6 +13,8 @@
 #include <nostd/string_view.hpp>
 #include <nostd/types.hpp>
 #include <nostd/unicode.hpp>
+#include <nostd/mem/allocator.hpp>
+#include <nostd/mem/common.hpp>
 
 namespace nostd {
 

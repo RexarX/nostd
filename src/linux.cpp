@@ -1,5 +1,8 @@
 #include <nostd/linux.hpp>
 
+#include <nostd/types.hpp>
+#include <nostd/time.hpp>
+
 #include "posix/filesystem.hpp"
 
 #include <errno.h>

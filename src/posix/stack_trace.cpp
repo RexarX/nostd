@@ -1,9 +1,9 @@
 #include <nostd/stack_trace.hpp>
 
 #include <nostd/hash.hpp>
+#include <nostd/panic.hpp>
 #include <nostd/mem/common.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/panic.hpp>
 
 #if NOSTD_OS_POSIX
 

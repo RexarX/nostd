@@ -1,11 +1,11 @@
 #pragma once
 
-#include <nostd/detail/diagnostic_format.hpp>
-#include <nostd/detail/format_string.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/source_code_location.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/diagnostic_format.hpp>
+#include <nostd/detail/format_string.hpp>
 
 namespace nostd {
 

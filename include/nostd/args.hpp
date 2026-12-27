@@ -3,13 +3,13 @@
 #include <nostd/any.hpp>
 #include <nostd/array.hpp>
 #include <nostd/assert.hpp>
-#include <nostd/detail/string_view_type.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/parse.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/slice.hpp>
 #include <nostd/string.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/string_view_type.hpp>
 
 namespace nostd {
 

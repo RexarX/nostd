@@ -1,5 +1,6 @@
 #include <nostd/random.hpp>
 
+#include <nostd/types.hpp>
 #include <nostd/atomic.hpp>
 #include <nostd/native.hpp>
 #include <nostd/panic.hpp>

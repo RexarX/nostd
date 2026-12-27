@@ -1,9 +1,9 @@
 #include <nostd/thread.hpp>
 
 #include <nostd/assert.hpp>
-#include <nostd/mem/temporary_storage.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/platform.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 #include <pthread.h>
 #include <sched.h>

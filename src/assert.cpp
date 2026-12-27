@@ -4,14 +4,14 @@
 #include <nostd/compiler.hpp>
 #include <nostd/format.hpp>
 #include <nostd/io.hpp>
-#include <nostd/mem/aligned_alloc.hpp>
-#include <nostd/mem/arena.hpp>
-#include <nostd/mem/temporary_storage.hpp>
 #include <nostd/source_code_location.hpp>
 #include <nostd/stack_trace.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/aligned_alloc.hpp>
+#include <nostd/mem/arena.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 namespace nostd {
 

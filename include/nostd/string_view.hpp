@@ -3,7 +3,6 @@
 #include <nostd/algorithm.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/chars.hpp>
-#include <nostd/detail/string_view_type.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
 #include <nostd/meta.hpp>
@@ -12,6 +11,7 @@
 #include <nostd/sort.hpp>
 #include <nostd/types.hpp>
 #include <nostd/unicode.hpp>
+#include <nostd/detail/string_view_type.hpp>
 
 namespace nostd {
 

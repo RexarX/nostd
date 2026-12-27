@@ -2,12 +2,12 @@
 
 #include <nostd/assert.hpp>
 #include <nostd/bit.hpp>
-#include <nostd/detail/diagnostic_format.hpp>
-#include <nostd/detail/format_string.hpp>
 #include <nostd/floats.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/common.hpp>
+#include <nostd/detail/diagnostic_format.hpp>
+#include <nostd/detail/format_string.hpp>
 
 namespace nostd {
 

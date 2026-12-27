@@ -1,8 +1,9 @@
 #include <nostd/format.hpp>
 
-#include <nostd/detail/diagnostic_format.hpp>
+#include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/temporary_storage.hpp>
+#include <nostd/detail/diagnostic_format.hpp>
 
 namespace nostd {
 
@@ -18,7 +19,7 @@ usize detail::render_diagnostic_message(
     if (validate) {
         check_runtime_format(&buffer, fmt.data, fmt.size, count);
     }
-    format_tokens(&buffer, fmt.data, fmt.size, [&](Format_Buffer *output, usize index) noexcept {
+    format_tokens(&buffer, fmt.data, fmt.size, [count, arguments](Format_Buffer *output, usize index) noexcept {
         if (index < count) {
             arguments[index].write(output, arguments[index].value);
         } else {
@@ -45,7 +46,10 @@ template NOSTD_API void detail::write_diagnostic_scalar(Format_Buffer *, const v
 
 template <Is_Character Char>
 void detail::write_diagnostic_text(
-        Format_Buffer *buffer, const volatile Char *text, usize count, bool terminated) noexcept {
+        Format_Buffer *buffer,
+        const volatile Char *text,
+        usize count,
+        bool terminated) noexcept {
     if (text == nullptr) {
         append_ascii(buffer, "null");
         return;

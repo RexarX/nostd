@@ -2,9 +2,9 @@
 
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/detail/string_view_type.hpp>
 #include <nostd/native.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/string_view_type.hpp>
 
 #include <errno.h>
 #include <fcntl.h>

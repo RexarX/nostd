@@ -4,11 +4,11 @@
 #include <nostd/math.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/bit.hpp>
-#include <nostd/mem/allocator.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/allocator.hpp>
+#include <nostd/mem/common.hpp>
 
 namespace nostd {
 

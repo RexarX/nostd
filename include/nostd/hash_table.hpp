@@ -3,14 +3,14 @@
 #include <nostd/algorithm.hpp>
 #include <nostd/array.hpp>
 #include <nostd/assert.hpp>
-#include <nostd/detail/format_string.hpp>
-#include <nostd/detail/hash_slots.hpp>
 #include <nostd/hash.hpp>
-#include <nostd/mem/allocator.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/allocator.hpp>
+#include <nostd/detail/format_string.hpp>
+#include <nostd/detail/hash_slots.hpp>
 
 namespace nostd {
 

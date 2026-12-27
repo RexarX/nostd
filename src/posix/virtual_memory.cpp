@@ -2,8 +2,8 @@
 
 #include <nostd/assert.hpp>
 #include <nostd/atomic.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/platform.hpp>
+#include <nostd/mem/common.hpp>
 
 #if NOSTD_OS_POSIX
 

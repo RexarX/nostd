@@ -3,9 +3,9 @@
 #include <nostd/assert.hpp>
 #include <nostd/bit.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/common.hpp>
 
 namespace nostd {
 

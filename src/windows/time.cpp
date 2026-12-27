@@ -1,6 +1,7 @@
 #include <nostd/time.hpp>
 
 #include <nostd/assert.hpp>
+#include <nostd/types.hpp>
 #include <nostd/checked.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/windows.hpp>
@@ -96,7 +97,7 @@ namespace {
     return static_cast<s64>(scaled + extra);
 }
 
-[[nodiscard]] bool write_file_time(System_Time time, File_Time *out) noexcept {
+[[nodiscard]] constexpr bool write_file_time(System_Time time, File_Time *out) noexcept {
     constexpr u64 epoch_ticks = 11644473600ull * 10000000ull;
     s64 units                 = time.nanoseconds / 100;
     if (time.nanoseconds % 100 < 0) {
@@ -119,7 +120,7 @@ namespace {
     return true;
 }
 
-[[nodiscard]] u64 file_time_ticks(File_Time time) noexcept {
+[[nodiscard]] constexpr u64 file_time_ticks(File_Time time) noexcept {
     return (static_cast<u64>(time.high) << 32) | static_cast<u64>(time.low);
 }
 

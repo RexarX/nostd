@@ -3,7 +3,6 @@
 #include <nostd/array.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/format.hpp>
-#include <nostd/mem/allocator.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/native.hpp>
 #include <nostd/platform.hpp>
@@ -12,6 +11,7 @@
 #include <nostd/string_view.hpp>
 #include <nostd/time.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/allocator.hpp>
 
 namespace nostd {
 

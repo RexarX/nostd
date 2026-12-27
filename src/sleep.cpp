@@ -1,6 +1,7 @@
 #include <nostd/sleep.hpp>
 
 #include <nostd/assert.hpp>
+#include <nostd/time.hpp>
 #include <nostd/native.hpp>
 #include <nostd/platform.hpp>
 

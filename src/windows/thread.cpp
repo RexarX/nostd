@@ -1,8 +1,9 @@
 #include <nostd/thread.hpp>
 
 #include <nostd/assert.hpp>
-#include <nostd/mem/temporary_storage.hpp>
+#include <nostd/types.hpp>
 #include <nostd/panic.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 #include "../windows_api.hpp"
 

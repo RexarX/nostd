@@ -1,8 +1,8 @@
 #pragma once
 
 #include <nostd/platform.hpp>
-#include <nostd/detail/string_view_type.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/string_view_type.hpp>
 
 #if NOSTD_OS_POSIX
 

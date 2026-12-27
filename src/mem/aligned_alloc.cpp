@@ -1,9 +1,9 @@
 #include <nostd/mem/aligned_alloc.hpp>
 
 #include <nostd/assert.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/common.hpp>
 
 #if NOSTD_OS_WINDOWS
 #include "../windows_api.hpp"

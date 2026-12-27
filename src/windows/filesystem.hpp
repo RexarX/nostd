@@ -1,6 +1,10 @@
 #pragma once
 
 #include <nostd/filesystem.hpp>
+#include <nostd/types.hpp>
+#include <nostd/string.hpp>
+#include <nostd/mem/allocator.hpp>
+#include <nostd/detail/string_view_type.hpp>
 
 namespace nostd::windows {
 

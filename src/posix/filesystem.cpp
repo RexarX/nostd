@@ -1,10 +1,10 @@
 #include "filesystem.hpp"
 
 #include <nostd/assert.hpp>
-#include <nostd/mem/temporary_storage.hpp>
 #include <nostd/native.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 #include <dirent.h>
 #include <errno.h>

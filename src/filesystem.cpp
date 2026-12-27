@@ -3,14 +3,14 @@
 #include <nostd/array.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/format.hpp>
-#include <nostd/mem/allocator.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/native.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/slice.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/allocator.hpp>
+#include <nostd/mem/common.hpp>
 
 #if NOSTD_OS_WINDOWS
 #include "windows/filesystem.hpp"

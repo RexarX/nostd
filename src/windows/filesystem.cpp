@@ -1,11 +1,11 @@
 #include "filesystem.hpp"
 
 #include <nostd/assert.hpp>
-#include <nostd/mem/temporary_storage.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/windows.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 #include "../windows_api.hpp"
 

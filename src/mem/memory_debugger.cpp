@@ -1,11 +1,11 @@
 #include <nostd/mem/memory_debugger.hpp>
 
-#include <nostd/mem/aligned_alloc.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/print.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/string.hpp>
+#include <nostd/mem/aligned_alloc.hpp>
 
 namespace nostd {
 

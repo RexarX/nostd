@@ -2,6 +2,7 @@
 
 #include <nostd/assert.hpp>
 #include <nostd/atomic.hpp>
+#include <nostd/types.hpp>
 #include <nostd/mem/common.hpp>
 
 #include "../windows_api.hpp"

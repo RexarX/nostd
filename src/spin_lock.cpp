@@ -2,6 +2,8 @@
 
 #include <nostd/assert.hpp>
 #include <nostd/atomic.hpp>
+#include <nostd/time.hpp>
+#include <nostd/types.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/platform.hpp>
 
