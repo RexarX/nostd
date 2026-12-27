@@ -59,6 +59,7 @@ set(NOSTD_HEADERS
     include/nostd/detail/format_string.hpp
     include/nostd/detail/hash_slots.hpp
     include/nostd/detail/queue.hpp
+    include/nostd/detail/slice_type.hpp
     include/nostd/detail/unicode_case.hpp
     include/nostd/mem/allocator.hpp
     include/nostd/mem/arena.hpp

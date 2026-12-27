@@ -1,7 +1,7 @@
 #include <nostd/unicode.hpp>
 
 #include <nostd/types.hpp>
-#include <nostd/slice.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 #include "check.hpp"
 
@@ -11,7 +11,7 @@ using namespace nostd;
 
 template <typename T>
 [[nodiscard]] constexpr auto bytes(T *data, usize size) noexcept -> Slice<T> {
-    return {.data = data, .size = size};
+    return {data, size};
 }
 
 namespace {

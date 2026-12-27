@@ -27,7 +27,10 @@ NOSTD_API void write_diagnostic_scalar(Format_Buffer *buffer, T value) noexcept;
 
 template <Is_Character Char>
 NOSTD_API void write_diagnostic_text(
-        Format_Buffer *buffer, const volatile Char *text, usize count, bool terminated) noexcept;
+        Format_Buffer *buffer,
+        const volatile Char *text,
+        usize count,
+        bool terminated) noexcept;
 
 struct Diagnostic_Format_Hook {};
 

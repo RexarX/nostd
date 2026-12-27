@@ -607,7 +607,7 @@ constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Array<T, N> &
 // The occupied elements, not the capacity or the allocator.
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] constexpr u64 hash(const Array<T, N> &array) noexcept {
-    return hash_range(array.data, array.size);
+    return hash_range(to_slice(array));
 }
 
 } // namespace nostd

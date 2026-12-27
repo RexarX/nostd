@@ -6,12 +6,12 @@
 #include <nostd/meta.hpp>
 #include <nostd/native.hpp>
 #include <nostd/platform.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/time.hpp>
 #include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -144,13 +144,15 @@ NOSTD_API File_Error open(File *file, String_View path, File_Mode mode) noexcept
 NOSTD_API void close(File *file) noexcept;
 
 // A short read is end of file, not an error. `bytes_read` is always written.
+[[nodiscard]] NOSTD_API File_Error read(File *file, Slice<u8> bytes, usize *bytes_read) noexcept;
 [[nodiscard]] NOSTD_API File_Error read(File *file, void *data, usize bytes, usize *bytes_read) noexcept;
 
 // Writes every byte or returns an error.
+[[nodiscard]] NOSTD_API File_Error write(File *file, Slice<const u8> bytes) noexcept;
 [[nodiscard]] NOSTD_API File_Error write(File *file, const void *data, usize bytes) noexcept;
 [[nodiscard]] inline File_Error write(File *file, String_View text) noexcept {
     NOSTD_ASSERT(text.data != nullptr || text.size == 0);
-    return write(file, text.data, text.size);
+    return write(file, {reinterpret_cast<const u8 *>(text.data), text.size});
 }
 
 [[nodiscard]] NOSTD_API File_Error seek(File *file, s64 offset, Seek_Origin origin) noexcept;
@@ -188,18 +190,20 @@ NOSTD_API void close(File *file) noexcept;
         String *out,
         Allocator allocator = get_allocator()) noexcept;
 
+[[nodiscard]] NOSTD_API File_Error write_entire_file(String_View path, Slice<const u8> bytes) noexcept;
 [[nodiscard]] NOSTD_API File_Error write_entire_file(String_View path, const void *data, usize bytes) noexcept;
 
 [[nodiscard]] inline File_Error write_entire_file(String_View path, String_View text) noexcept {
     NOSTD_ASSERT(text.data != nullptr || text.size == 0);
-    return write_entire_file(path, text.data, text.size);
+    return write_entire_file(path, {reinterpret_cast<const u8 *>(text.data), text.size});
 }
 
+[[nodiscard]] NOSTD_API File_Error append_to_file(String_View path, Slice<const u8> bytes) noexcept;
 [[nodiscard]] NOSTD_API File_Error append_to_file(String_View path, const void *data, usize bytes) noexcept;
 
 [[nodiscard]] inline File_Error append_to_file(String_View path, String_View text) noexcept {
     NOSTD_ASSERT(text.data != nullptr || text.size == 0);
-    return append_to_file(path, text.data, text.size);
+    return append_to_file(path, {reinterpret_cast<const u8 *>(text.data), text.size});
 }
 
 // --- File operations ---
@@ -268,11 +272,12 @@ inline void destroy(Buffered_Writer *writer) noexcept {
 
 [[nodiscard]] NOSTD_API File_Error flush(Buffered_Writer *writer) noexcept;
 
+[[nodiscard]] NOSTD_API File_Error write(Buffered_Writer *writer, Slice<const u8> bytes) noexcept;
 [[nodiscard]] NOSTD_API File_Error write(Buffered_Writer *writer, const void *data, usize bytes) noexcept;
 
 [[nodiscard]] inline File_Error write(Buffered_Writer *writer, String_View text) noexcept {
     NOSTD_ASSERT(text.data != nullptr || text.size == 0);
-    return write(writer, text.data, text.size);
+    return write(writer, {reinterpret_cast<const u8 *>(text.data), text.size});
 }
 
 namespace detail {
@@ -364,6 +369,7 @@ inline void destroy(Buffered_Reader *reader) noexcept {
     *reader = {};
 }
 
+[[nodiscard]] NOSTD_API File_Error read(Buffered_Reader *reader, Slice<u8> bytes, usize *bytes_read) noexcept;
 [[nodiscard]] NOSTD_API File_Error read(
         Buffered_Reader *reader,
         void *data,

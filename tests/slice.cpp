@@ -12,10 +12,36 @@
 
 using namespace nostd;
 
+namespace {
+
+template <typename T>
+concept Is_Mutable_Int_Slice_Source = requires (T &source) { Slice<int>{source}; };
+
+static_assert(Is_Trivially_Copyable<Slice<int>>);
+static_assert(!Is_Mutable_Int_Slice_Source<const int[2]>);
+static_assert(!Is_Mutable_Int_Slice_Source<short[2]>);
+
+constexpr bool check_slice_arrays() {
+    Slice<int> empty;
+    int data[]                = {1, 2};
+    Slice<int> view           = data;
+    Slice<const int> readonly = data;
+    constexpr int fixed[]     = {3, 4, 5};
+    Slice fixed_view          = fixed;
+    view[1] = 9;
+    return empty.data == nullptr && empty.size == 0 &&
+            view.data == data && view.size == 2 && readonly[1] == 9 &&
+            fixed_view.size == 3 && fixed_view[2] == 5;
+}
+
+static_assert(check_slice_arrays());
+
+} // namespace
+
 void test_slice() {
     constexpr int data[]   = {1, 2, 3, 2, 3};
     constexpr int suffix[] = {2, 3};
-    auto view              = create_slice(data, 5);
+    Slice<const int> view  = data;
     advance(&view, 1);
     CHECK(view.size == 4 && view.data[0] == 2);
     retract(&view, 1);

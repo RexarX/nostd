@@ -9,6 +9,7 @@
 #include <nostd/mem/allocator.hpp>
 #include <nostd/detail/format_string.hpp>
 #include <nostd/detail/queue.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -125,23 +126,22 @@ inline void destroy(MPMC_Queue<T, N> *queue) noexcept {
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline usize push_bulk(
         MPMC_Queue<T, N> *queue,
-        const Identity<T> *items,
-        usize count) noexcept {
+        Slice<const Identity<T>> items) noexcept {
     NOSTD_ASSERT(queue != nullptr);
-    NOSTD_ASSERT(items != nullptr || count == 0);
+    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
 
     if constexpr (N == 0) {
         return detail::push_mpmc(&queue->_state, &queue->_storage, nullptr, nullptr, 0,
-                items, count, sizeof(T), alignof(T));
+                items.data, items.size, sizeof(T), alignof(T));
     } else {
         return detail::push_mpmc(&queue->_state, nullptr, queue->_nodes, &queue->used, N,
-                items, count, sizeof(T), alignof(T));
+                items.data, items.size, sizeof(T), alignof(T));
     }
 }
 
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline bool try_push(MPMC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
-    return push_bulk(queue, &value, 1) != 0;
+    return push_bulk(queue, {&value, 1}) != 0;
 }
 
 template <Is_Trivial_Value T, usize N>
@@ -154,17 +154,16 @@ inline void push(MPMC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline usize pop_bulk(
         MPMC_Queue<T, N> *queue,
-        Identity<T> *items,
-        usize count) noexcept {
+        Slice<Identity<T>> items) noexcept {
     NOSTD_ASSERT(queue != nullptr);
-    NOSTD_ASSERT(items != nullptr || count == 0);
-    return detail::pop_mpmc(&queue->_state, items, count, sizeof(T));
+    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
+    return detail::pop_mpmc(&queue->_state, items.data, items.size, sizeof(T));
 }
 
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline auto try_pop(MPMC_Queue<T, N> *queue) noexcept -> Queue_Pop_Result<T> {
     Queue_Pop_Result<T> result;
-    result.popped = pop_bulk(queue, &result.value, 1) != 0;
+    result.popped = pop_bulk(queue, {&result.value, 1}) != 0;
     return result;
 }
 

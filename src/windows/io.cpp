@@ -3,10 +3,10 @@
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
 #include <nostd/native.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/types.hpp>
 #include <nostd/unicode.hpp>
 #include <nostd/windows.hpp>
+#include <nostd/detail/slice_type.hpp>
 #include <nostd/detail/string_view_type.hpp>
 
 #include "../windows_api.hpp"
@@ -22,10 +22,10 @@ using windows::Handle;
     return handle == nullptr || handle == windows::INVALID_HANDLE;
 }
 
-[[nodiscard]] usize write_handle(Handle handle, const void *data, usize bytes) noexcept {
-    const char *pointer = static_cast<const char *>(data);
-    usize remaining     = bytes;
-    usize total         = 0;
+[[nodiscard]] usize write_handle(Handle handle, Slice<const u8> bytes) noexcept {
+    const u8 *pointer = bytes.data;
+    usize remaining   = bytes.size;
+    usize total       = 0;
     while (remaining > 0) {
         const Dword chunk = remaining > 0x40000000u ? 0x40000000u : static_cast<Dword>(remaining);
         Dword written     = 0;
@@ -40,9 +40,9 @@ using windows::Handle;
     return total;
 }
 
-[[nodiscard]] usize read_handle(Handle handle, void *data, usize bytes) noexcept {
-    char *pointer   = static_cast<char *>(data);
-    usize remaining = bytes;
+[[nodiscard]] usize read_handle(Handle handle, Slice<u8> bytes) noexcept {
+    u8 *pointer     = bytes.data;
+    usize remaining = bytes.size;
     usize total     = 0;
     while (remaining > 0) {
         const Dword chunk = remaining > 0x40000000u ? 0x40000000u : static_cast<Dword>(remaining);
@@ -78,18 +78,22 @@ using windows::Handle;
 
 } // namespace
 
-usize write(Standard_Stream stream, const void *data, usize bytes) noexcept {
+usize write(Standard_Stream stream, Slice<const u8> bytes) noexcept {
     NOSTD_ASSERT(stream == STDOUT || stream == STDERR);
-    if (bytes == 0) [[unlikely]] {
+    if (bytes.size == 0) [[unlikely]] {
         return 0;
     }
-    NOSTD_ASSERT(data != nullptr);
+    NOSTD_ASSERT(bytes.data != nullptr);
 
     const Handle handle = get_native_handle(stream);
     if (is_invalid_handle(handle)) [[unlikely]] {
         return 0;
     }
-    return write_handle(handle, data, bytes);
+    return write_handle(handle, bytes);
+}
+
+usize write(Standard_Stream stream, const void *data, usize bytes) noexcept {
+    return write(stream, {static_cast<const u8 *>(data), bytes});
 }
 
 usize write(Standard_Stream stream, String_View text) noexcept {
@@ -104,7 +108,7 @@ usize write(Standard_Stream stream, String_View text) noexcept {
     }
     Dword mode = 0;
     if (GetConsoleMode(handle, &mode) == 0) {
-        return write_handle(handle, text.data, text.size);
+        return write_handle(handle, {reinterpret_cast<const u8 *>(text.data), text.size});
     }
 
     wchar chunk[512] = {};
@@ -116,7 +120,7 @@ usize write(Standard_Stream stream, String_View text) noexcept {
         if (decoded.size == 0) break;
 
         char16 units[2]   = {};
-        const usize count = encode_utf16(decoded.code_point, {.data = units, .size = 2});
+        const usize count = encode_utf16(decoded.code_point, units);
         if (count == 0) {
             cursor += decoded.size;
             continue;
@@ -157,21 +161,25 @@ usize write_wide(Standard_Stream stream, const wchar *data, usize size) noexcept
         size  = USIZE_MAX / sizeof(wchar);
         bytes = size * sizeof(wchar);
     }
-    return write_handle(handle, data, bytes) / sizeof(wchar);
+    return write_handle(handle, {reinterpret_cast<const u8 *>(data), bytes}) / sizeof(wchar);
 }
 
-usize read(Standard_Stream stream, void *data, usize bytes) noexcept {
+usize read(Standard_Stream stream, Slice<u8> bytes) noexcept {
     NOSTD_ASSERT(stream == STDIN);
-    if (bytes == 0) [[unlikely]] {
+    if (bytes.size == 0) [[unlikely]] {
         return 0;
     }
-    NOSTD_ASSERT(data != nullptr);
+    NOSTD_ASSERT(bytes.data != nullptr);
 
     const Handle handle = get_native_handle(STDIN);
     if (is_invalid_handle(handle)) [[unlikely]] {
         return 0;
     }
-    return read_handle(handle, data, bytes);
+    return read_handle(handle, bytes);
+}
+
+usize read(Standard_Stream stream, void *data, usize bytes) noexcept {
+    return read(stream, {static_cast<u8 *>(data), bytes});
 }
 
 bool flush(Standard_Stream stream) noexcept {

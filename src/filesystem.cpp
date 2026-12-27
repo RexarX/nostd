@@ -5,12 +5,12 @@
 #include <nostd/format.hpp>
 #include <nostd/native.hpp>
 #include <nostd/panic.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 #if NOSTD_OS_WINDOWS
 #include "windows/filesystem.hpp"
@@ -39,7 +39,7 @@ constexpr usize FILE_READ_MINIMUM = 4096;
         if (out->capacity == 0) {
             u8 extra  = 0;
             usize got = 0;
-            const File_Error error = read(file, &extra, 1, &got);
+            const File_Error error = read(file, {&extra, 1}, &got);
             if (error != File_Error::NONE) return error;
             if (got == 0) return File_Error::NONE;
             reserve(out, FILE_READ_MINIMUM);
@@ -52,7 +52,7 @@ constexpr usize FILE_READ_MINIMUM = 4096;
             if (probing) {
                 u8 extra  = 0;
                 usize got = 0;
-                const File_Error error = read(file, &extra, 1, &got);
+                const File_Error error = read(file, {&extra, 1}, &got);
                 if (error != File_Error::NONE) return error;
                 if (got == 0) break;
                 probing = false;
@@ -66,7 +66,7 @@ constexpr usize FILE_READ_MINIMUM = 4096;
 
         usize got = 0;
         const usize room       = out->capacity - out->size;
-        const File_Error error = read(file, out->data + out->size, room, &got);
+        const File_Error error = read(file, {reinterpret_cast<u8 *>(out->data + out->size), room}, &got);
         if (error != File_Error::NONE) return error;
         out->size += got;
         if (got < room) break;
@@ -215,23 +215,31 @@ void close(File *file) noexcept {
 }
 
 File_Error read(File *file, void *data, usize bytes, usize *bytes_read) noexcept {
+    return read(file, {static_cast<u8 *>(data), bytes}, bytes_read);
+}
+
+File_Error read(File *file, Slice<u8> bytes, usize *bytes_read) noexcept {
     NOSTD_ASSERT(file != nullptr);
     NOSTD_ASSERT(is_open(*file));
     NOSTD_ASSERT(bytes_read != nullptr);
-    NOSTD_ASSERT(data != nullptr || bytes == 0);
+    NOSTD_ASSERT(bytes.data != nullptr || bytes.size == 0);
 
     *bytes_read = 0;
-    if (bytes == 0) return File_Error::NONE;
-    return native::read_file(file, data, bytes, bytes_read);
+    if (bytes.size == 0) return File_Error::NONE;
+    return native::read_file(file, bytes.data, bytes.size, bytes_read);
 }
 
 File_Error write(File *file, const void *data, usize bytes) noexcept {
+    return write(file, {static_cast<const u8 *>(data), bytes});
+}
+
+File_Error write(File *file, Slice<const u8> bytes) noexcept {
     NOSTD_ASSERT(file != nullptr);
     NOSTD_ASSERT(is_open(*file));
-    NOSTD_ASSERT(data != nullptr || bytes == 0);
-    if (bytes == 0) return File_Error::NONE;
+    NOSTD_ASSERT(bytes.data != nullptr || bytes.size == 0);
+    if (bytes.size == 0) return File_Error::NONE;
 
-    return native::write_file(file, data, bytes);
+    return native::write_file(file, bytes.data, bytes.size);
 }
 
 File_Error seek(File *file, s64 offset, Seek_Origin origin) noexcept {
@@ -287,23 +295,31 @@ File_Error read_entire_file(File *file, String *out, Allocator allocator) noexce
 }
 
 File_Error write_entire_file(String_View path, const void *data, usize bytes) noexcept {
-    NOSTD_ASSERT(data != nullptr || bytes == 0);
+    return write_entire_file(path, {static_cast<const u8 *>(data), bytes});
+}
+
+File_Error write_entire_file(String_View path, Slice<const u8> bytes) noexcept {
+    NOSTD_ASSERT(bytes.data != nullptr || bytes.size == 0);
 
     File file;
     const File_Error opened = open(&file, path, File_Mode::WRITE);
     if (opened != File_Error::NONE) return opened;
-    const File_Error error = write(&file, data, bytes);
+    const File_Error error = write(&file, bytes);
     close(&file);
     return error;
 }
 
 File_Error append_to_file(String_View path, const void *data, usize bytes) noexcept {
-    NOSTD_ASSERT(data != nullptr || bytes == 0);
+    return append_to_file(path, {static_cast<const u8 *>(data), bytes});
+}
+
+File_Error append_to_file(String_View path, Slice<const u8> bytes) noexcept {
+    NOSTD_ASSERT(bytes.data != nullptr || bytes.size == 0);
 
     File file;
     const File_Error opened = open(&file, path, File_Mode::APPEND);
     if (opened != File_Error::NONE) return opened;
-    const File_Error error = write(&file, data, bytes);
+    const File_Error error = write(&file, bytes);
     close(&file);
     return error;
 }
@@ -478,34 +494,37 @@ File_Error flush(Buffered_Writer *writer) noexcept {
     if (writer->error != File_Error::NONE) return writer->error;
     if (writer->size == 0) return File_Error::NONE;
 
-    const File_Error error = write(writer->file, writer->data, writer->size);
+    const File_Error error = write(writer->file, {writer->data, writer->size});
     if (error != File_Error::NONE) return detail::keep_error(&writer->error, error);
     writer->size = 0;
     return File_Error::NONE;
 }
 
 File_Error write(Buffered_Writer *writer, const void *data, usize bytes) noexcept {
+    return write(writer, {static_cast<const u8 *>(data), bytes});
+}
+
+File_Error write(Buffered_Writer *writer, Slice<const u8> bytes) noexcept {
     NOSTD_ASSERT(writer != nullptr);
     NOSTD_ASSERT(writer->file != nullptr);
     NOSTD_ASSERT(writer->data != nullptr);
-    NOSTD_ASSERT(data != nullptr || bytes == 0);
+    NOSTD_ASSERT(bytes.data != nullptr || bytes.size == 0);
     if (writer->error != File_Error::NONE) return writer->error;
-    if (bytes == 0) return File_Error::NONE;
+    if (bytes.size == 0) return File_Error::NONE;
 
-    const auto *bytes_data = static_cast<const u8 *>(data);
-    if (bytes >= writer->capacity) {
+    if (bytes.size >= writer->capacity) {
         const File_Error flushed = flush(writer);
         if (flushed != File_Error::NONE) return flushed;
-        return detail::keep_error(&writer->error, write(writer->file, bytes_data, bytes));
+        return detail::keep_error(&writer->error, write(writer->file, bytes));
     }
 
-    if (writer->size + bytes > writer->capacity) {
+    if (writer->size + bytes.size > writer->capacity) {
         const File_Error flushed = flush(writer);
         if (flushed != File_Error::NONE) return flushed;
     }
 
-    copy_memory(writer->data + writer->size, bytes_data, bytes);
-    writer->size += bytes;
+    copy_memory(writer->data + writer->size, bytes.data, bytes.size);
+    writer->size += bytes.size;
     return File_Error::NONE;
 }
 
@@ -573,7 +592,7 @@ namespace {
     reader->end   = 0;
 
     usize got              = 0;
-    const File_Error error = read(reader->file, reader->data, reader->capacity, &got);
+    const File_Error error = read(reader->file, {reader->data, reader->capacity}, &got);
     if (error != File_Error::NONE) return detail::keep_error(&reader->error, error);
     reader->end = got;
     return File_Error::NONE;
@@ -582,19 +601,22 @@ namespace {
 } // namespace
 
 File_Error read(Buffered_Reader *reader, void *data, usize bytes, usize *bytes_read) noexcept {
+    return read(reader, {static_cast<u8 *>(data), bytes}, bytes_read);
+}
+
+File_Error read(Buffered_Reader *reader, Slice<u8> bytes, usize *bytes_read) noexcept {
     NOSTD_ASSERT(reader != nullptr);
     NOSTD_ASSERT(reader->file != nullptr);
     NOSTD_ASSERT(reader->data != nullptr);
     NOSTD_ASSERT(bytes_read != nullptr);
-    NOSTD_ASSERT(data != nullptr || bytes == 0);
+    NOSTD_ASSERT(bytes.data != nullptr || bytes.size == 0);
 
     *bytes_read = 0;
     if (reader->error != File_Error::NONE) return reader->error;
-    if (bytes == 0) return File_Error::NONE;
+    if (bytes.size == 0) return File_Error::NONE;
 
-    auto *destination = static_cast<u8 *>(data);
-    usize copied      = 0;
-    while (copied < bytes) {
+    usize copied = 0;
+    while (copied < bytes.size) {
         if (reader->start == reader->end) {
             const File_Error error = fill_reader(reader);
             if (error != File_Error::NONE) return error;
@@ -602,8 +624,8 @@ File_Error read(Buffered_Reader *reader, void *data, usize bytes, usize *bytes_r
         }
 
         const usize available = reader->end - reader->start;
-        const usize take      = available < bytes - copied ? available : bytes - copied;
-        copy_memory(destination + copied, reader->data + reader->start, take);
+        const usize take      = available < bytes.size - copied ? available : bytes.size - copied;
+        copy_memory(bytes.data + copied, reader->data + reader->start, take);
         reader->start += take;
         copied += take;
     }

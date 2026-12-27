@@ -277,7 +277,7 @@ constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Heap<T> &valu
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr u64 hash(const Heap<T> &heap) noexcept {
-    return hash_range(heap.items.data, heap.items.size);
+    return hash_range(to_slice(heap.items));
 }
 
 } // namespace nostd

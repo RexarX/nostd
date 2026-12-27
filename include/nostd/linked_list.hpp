@@ -7,11 +7,11 @@
 #include <nostd/hash.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/detail/format_string.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -642,13 +642,13 @@ constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Linked_List<T
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr u64 hash(const Linked_List<T> &list) noexcept {
-    if (list.size == 0) return hash_range(static_cast<const T *>(nullptr), 0);
+    if (list.size == 0) return hash_range(Slice<const T>{});
 
     u32 node = list.nodes.data[0].next;
     if constexpr (Is_Character<T> || (sizeof(T) == 1 && (Is_Integer<T> || Is_Bool<T>))) {
         u64 result = FNV_64_OFFSET_BIAS;
         while (node != 0) {
-            result = detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(&list.nodes.data[node].value, 1, result);
+            result = detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(Slice{&list.nodes.data[node].value, 1}, result);
             node = list.nodes.data[node].next;
         }
         return result;

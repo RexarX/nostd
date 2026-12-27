@@ -2,10 +2,10 @@
 
 #include <nostd/any.hpp>
 #include <nostd/assert.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 

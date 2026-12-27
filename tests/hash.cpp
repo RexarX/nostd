@@ -142,7 +142,10 @@ constexpr bool hashes_work() noexcept {
     if (hash(prefix) == hash(pair)) return false;
     if (hash(just_zero) == 0) return false;
     if (hash(create_slice(static_cast<const u32 *>(nullptr), 0)) != 0) return false;
-    if (hash_range(pair, 2) != hash(pair)) return false;
+    if (hash_range(pair, 2) != hash_range(Slice{pair})) return false;
+    if (hash_range(Slice{wide_a, 1}) != fnv1a_hash(wide_a_bytes, 2)) return false;
+    u32 mutable_pair[] = {1, 2};
+    if (hash_range(Slice{mutable_pair}) != hash_range(Slice{pair})) return false;
     if (hash(positive_zeros) != hash(mixed_zeros)) return false;
     if (hash(byte_pair) != fnv1a_hash(byte_pair, 2)) return false;
 

@@ -5,8 +5,8 @@
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/platform.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 

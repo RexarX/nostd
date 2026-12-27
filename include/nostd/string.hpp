@@ -8,13 +8,13 @@
 #include <nostd/hash.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/types.hpp>
 #include <nostd/unicode.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -321,7 +321,7 @@ template <Is_Character T>
         return 1;
     } else if constexpr (sizeof(T) == 2) {
         char16 units[2]   = {};
-        const usize count = encode_utf16(code_point, create_slice(units, 2));
+        const usize count = encode_utf16(code_point, units);
         if (count == 0 || count > capacity) return 0;
         for (usize index = 0; index < count; index += 1) {
             destination[index] = static_cast<T>(units[index]);
@@ -329,7 +329,7 @@ template <Is_Character T>
         return count;
     } else {
         char units[4]     = {};
-        const usize count = encode_utf8(code_point, create_slice(units, 4));
+        const usize count = encode_utf8(code_point, units);
         if (count == 0 || count > capacity) return 0;
         for (usize index = 0; index < count; index += 1) {
             destination[index] = static_cast<T>(static_cast<unsigned char>(units[index]));

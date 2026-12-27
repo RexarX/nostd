@@ -3,6 +3,7 @@
 #include <nostd/native.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/slice_type.hpp>
 #include <nostd/detail/string_view_type.hpp>
 
 namespace nostd {
@@ -17,6 +18,7 @@ inline constexpr auto STDIN  = Standard_Stream::STDIN;
 inline constexpr auto STDOUT = Standard_Stream::STDOUT;
 inline constexpr auto STDERR = Standard_Stream::STDERR;
 
+NOSTD_API usize write(Standard_Stream stream, Slice<const u8> bytes) noexcept;
 NOSTD_API usize write(Standard_Stream stream, const void *data, usize bytes) noexcept;
 NOSTD_API usize write(Standard_Stream stream, String_View text) noexcept;
 
@@ -37,6 +39,7 @@ inline usize write_wide(Standard_Stream stream, String_ViewW text) noexcept {
     return write_wide(stream, text.data, text.size);
 }
 
+NOSTD_API usize read(Standard_Stream stream, Slice<u8> bytes) noexcept;
 NOSTD_API usize read(Standard_Stream stream, void *data, usize bytes) noexcept;
 
 

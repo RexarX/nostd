@@ -4,9 +4,9 @@
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
 #include <nostd/panic.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -370,7 +370,7 @@ namespace detail {
         if (code_point >= static_cast<u32>('A') && code_point <= static_cast<u32>('Z')) return code_point + 32u;
         return code_point;
     }
-    return detail::map_simple_case(code_point, {.data = LOWER_SPANS, .size = LOWER_SPANS_SIZE});
+    return detail::map_simple_case(code_point, LOWER_SPANS);
 }
 
 [[nodiscard]] constexpr u32 to_upper(u32 code_point) noexcept {
@@ -378,7 +378,7 @@ namespace detail {
         if (code_point >= static_cast<u32>('a') && code_point <= static_cast<u32>('z')) return code_point - 32u;
         return code_point;
     }
-    return detail::map_simple_case(code_point, {.data = UPPER_SPANS, .size = UPPER_SPANS_SIZE});
+    return detail::map_simple_case(code_point, UPPER_SPANS);
 }
 
 struct Utf8_Converted {
@@ -404,7 +404,7 @@ template <typename Unit>
         if (decoded.size == 0) break;
 
         char encoded[4] = {};
-        const usize count = encode_utf8(to_lower(decoded.code_point), {.data = encoded, .size = 4});
+        const usize count = encode_utf8(to_lower(decoded.code_point), encoded);
         if (count == 0) break;
         if (!dry_run && count > destination.size - result.written) break;
         if (!dry_run) {

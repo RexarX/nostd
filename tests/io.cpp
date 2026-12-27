@@ -24,6 +24,9 @@ void test_io() {
     CHECK(try_get(text, 1) == text.data + 1);
     CHECK(try_get(text, text.size) == nullptr);
     CHECK(write_stdout("io\n") == 3);
+    const u8 bytes[] = {'i', 'o', '\n'};
+    CHECK(write(STDOUT, bytes) == sizeof(bytes));
+    CHECK(read(STDIN, {}) == 0);
     String_View empty;
     empty.size = 1;
     CHECK(write_stdout(empty) == 0);

@@ -8,8 +8,8 @@
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
 #include <nostd/panic.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 

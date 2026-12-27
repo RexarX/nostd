@@ -4,6 +4,7 @@
 #include <nostd/bit.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -48,12 +49,12 @@ template <typename T>
 // Code units are fed little-endian, one byte at a time, so a char16/char32
 // hash does not depend on the machine's endianness.
 template <Byte_Hash_Kind Kind, typename Unit, typename Hash>
-[[nodiscard]] constexpr Hash hash_units(const Unit *data, usize count, Hash hash) noexcept {
+[[nodiscard]] constexpr Hash hash_units(Slice<Unit> units, Hash hash) noexcept {
     static_assert(sizeof(Remove_CVRef_Type<Unit>) <= 8, "Hash values wider than 64 bits are not supported!");
-    NOSTD_ASSERT(data != nullptr || count == 0);
+    NOSTD_ASSERT(units.data != nullptr || units.size == 0);
 
-    for (usize index = 0; index < count; index += 1) {
-        const u64 bits          = unsigned_bits(data[index]);
+    for (usize index = 0; index < units.size; index += 1) {
+        const u64 bits          = unsigned_bits(units.data[index]);
         constexpr u32 bit_count = sizeof(Remove_CVRef_Type<Unit>) * 8;
         for (u32 shift = 0; shift < bit_count; shift += 8) {
             const u8 byte = static_cast<u8>(bits >> shift);
@@ -83,14 +84,14 @@ template <Byte_Hash_Kind Kind, typename Unit, typename Hash>
 template <typename T>
     requires (sizeof(Remove_CVRef_Type<T>) == 1)
 [[nodiscard]] constexpr u32 sdbm_hash(const T *data, usize size, u32 hash = HASH_INIT) noexcept {
-    return detail::hash_units<detail::Byte_Hash_Kind::SDBM>(data, size, hash);
+    return detail::hash_units<detail::Byte_Hash_Kind::SDBM>(Slice{data, size}, hash);
 }
 
 // hash = hash * 33 + byte. Same sequential-tail behavior as sdbm_hash.
 template <typename T>
     requires (sizeof(Remove_CVRef_Type<T>) == 1)
 [[nodiscard]] constexpr u32 djb2_hash(const T *data, usize size, u32 hash = HASH_INIT) noexcept {
-    return detail::hash_units<detail::Byte_Hash_Kind::DJB2>(data, size, hash);
+    return detail::hash_units<detail::Byte_Hash_Kind::DJB2>(Slice{data, size}, hash);
 }
 
 // Mixes one word. This is not the hash of that word's bytes.
@@ -105,13 +106,13 @@ template <typename T>
 template <typename T>
     requires (sizeof(Remove_CVRef_Type<T>) == 1)
 [[nodiscard]] constexpr u64 fnv1a_hash(const T *data, usize size, u64 hash = FNV_64_OFFSET_BIAS) noexcept {
-    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(data, size, hash);
+    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(Slice{data, size}, hash);
 }
 
 template <typename T>
     requires (sizeof(Remove_CVRef_Type<T>) == 1)
 [[nodiscard]] constexpr u32 fnv1a_hash32(const T *data, usize size, u32 hash = FNV_32_OFFSET_BIAS) noexcept {
-    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_32>(data, size, hash);
+    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_32>(Slice{data, size}, hash);
 }
 
 // Multiplicative hash. Shift the result down to the width you need.
@@ -175,22 +176,22 @@ namespace detail {
     return knuth_hash(bits);
 }
 
-// One-byte values use FNV-1a. Wider values mix hash() of each element, seeded
-// with the count. `data` may be null only when `count` is 0.
+// Characters and one-byte integers and bools use FNV-1a. Other values mix
+// hash() of each element, seeded with the count.
 template <typename T>
-[[nodiscard]] constexpr u64 hash_range(const T *data, usize count) noexcept;
+[[nodiscard]] constexpr u64 hash_range(Slice<T> values) noexcept;
 
 // One trailing NUL is dropped.
 template <Is_Character T, usize N>
 [[nodiscard]] constexpr u64 hash(const T (&literal)[N]) noexcept {
     const usize size = literal[N - 1] == T{} ? N - 1 : N;
-    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(literal, size, FNV_64_OFFSET_BIAS);
+    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(Slice{literal, size}, FNV_64_OFFSET_BIAS);
 }
 
 template <typename T, usize N>
     requires (!Is_Character<T>)
 [[nodiscard]] constexpr u64 hash(const T (&values)[N]) noexcept {
-    return hash_range(static_cast<const T *>(values), N);
+    return hash_range(Slice{values});
 }
 
 // Seeded with the field count, then each hash() result. A custom struct is
@@ -203,18 +204,24 @@ template <typename... Fields>
 }
 
 template <typename T>
-[[nodiscard]] constexpr u64 hash_range(const T *data, usize count) noexcept {
+[[nodiscard]] constexpr u64 hash_range(Slice<T> values) noexcept {
     using Value = Remove_CV_Type<T>;
     if constexpr (Is_Character<Value> || (sizeof(Value) == 1 && (Is_Integer<Value> || Is_Bool<Value>))) {
-        return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(data, count, FNV_64_OFFSET_BIAS);
+        return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(values, FNV_64_OFFSET_BIAS);
     } else {
-        NOSTD_ASSERT(data != nullptr || count == 0);
-        u64 result = knuth_hash(static_cast<u64>(count));
-        for (usize index = 0; index < count; index += 1) {
+        NOSTD_ASSERT(values.data != nullptr || values.size == 0);
+        const T *data = values.data;
+        u64 result    = knuth_hash(static_cast<u64>(values.size));
+        for (usize index = 0; index < values.size; index += 1) {
             result = combine_hashes(result, hash(data[index]));
         }
         return result;
     }
+}
+
+template <typename T>
+[[nodiscard]] constexpr u64 hash_range(const T *data, usize count) noexcept {
+    return hash_range(Slice{data, count});
 }
 
 // True when hash(value) can be called.

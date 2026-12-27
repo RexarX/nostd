@@ -5,6 +5,7 @@
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/detail/slice_type.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/sort.hpp>
@@ -597,13 +598,13 @@ constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Binary_Tree<T
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr u64 hash(const Binary_Tree<T> &tree) noexcept {
-    if (tree.size == 0) return hash_range(static_cast<const T *>(nullptr), 0);
+    if (tree.size == 0) return hash_range(Slice<const T>{});
 
     u32 node = detail::get_leftmost(tree, tree.root);
     if constexpr (Is_Character<T> || (sizeof(T) == 1 && (Is_Integer<T> || Is_Bool<T>))) {
         u64 result = FNV_64_OFFSET_BIAS;
         while (node != 0) {
-            result = detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(&tree.nodes.data[node].value, 1, result);
+            result = detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(Slice{&tree.nodes.data[node].value, 1}, result);
             node = detail::get_successor(tree, node);
         }
         return result;

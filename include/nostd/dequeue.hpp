@@ -6,12 +6,12 @@
 #include <nostd/hash.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
 #include <nostd/detail/format_string.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -136,15 +136,15 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr u64 hash_dequeue(const Dequeue<T> &dequeue) noexcept {
     if (dequeue.size == 0 || dequeue.size <= dequeue.capacity - dequeue.head) {
         const T *data = dequeue.size == 0 ? nullptr : dequeue.data + dequeue.head;
-        return hash_range(data, dequeue.size);
+        return hash_range(Slice{data, dequeue.size});
     }
 
     const usize tail   = dequeue.capacity - dequeue.head;
     const usize newest = dequeue.size - tail;
     if constexpr (Is_Character<T> || (sizeof(T) == 1 && (Is_Integer<T> || Is_Bool<T>))) {
         u64 result = FNV_64_OFFSET_BIAS;
-        result     = hash_units<Byte_Hash_Kind::FNV1A_64>(dequeue.data + dequeue.head, tail, result);
-        result     = hash_units<Byte_Hash_Kind::FNV1A_64>(dequeue.data, newest, result);
+        result     = hash_units<Byte_Hash_Kind::FNV1A_64>(Slice{dequeue.data + dequeue.head, tail}, result);
+        result     = hash_units<Byte_Hash_Kind::FNV1A_64>(Slice{dequeue.data, newest}, result);
         return result;
     } else {
         u64 result = knuth_hash(static_cast<u64>(dequeue.size));

@@ -1,12 +1,11 @@
 #include <nostd/windows.hpp>
 
-
 #include <nostd/types.hpp>
 #include <nostd/panic.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/unicode.hpp>
 #include <nostd/mem/temporary_storage.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 #include "windows_api.hpp"
 

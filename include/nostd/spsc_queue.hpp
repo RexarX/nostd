@@ -11,6 +11,7 @@
 #include <nostd/mem/common.hpp>
 #include <nostd/detail/format_string.hpp>
 #include <nostd/detail/queue.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -69,11 +70,11 @@ NOSTD_API void destroy_spsc_blocks(Allocator allocator, SPSC_Block *block) noexc
 template <bool Growable, Is_Trivial_Value T>
 [[nodiscard]] inline usize write_spsc(
         SPSC_Ring *ring,
-        T *data,
-        usize capacity,
-        const T *items,
-        usize count) noexcept {
-    const usize write = atomic_load(&ring->write, Memory_Order::RELAXED);
+        Slice<T> storage,
+        Slice<const Identity<T>> items) noexcept {
+    const usize capacity = storage.size;
+    usize count          = items.size;
+    const usize write    = atomic_load(&ring->write, Memory_Order::RELAXED);
     if (count > capacity - spsc_distance(ring->cached_read, write, capacity)) {
         ring->cached_read = atomic_load(&ring->read, Memory_Order::ACQUIRE);
         const usize room  = capacity - spsc_distance(ring->cached_read, write, capacity);
@@ -88,8 +89,8 @@ template <bool Growable, Is_Trivial_Value T>
     }
     const usize index = write < capacity ? write : write - capacity;
     const usize first = count < capacity - index ? count : capacity - index;
-    copy(data + index, items, first);
-    if (count > first) copy(data, items + first, count - first);
+    copy(storage.data + index, items.data, first);
+    if (count > first) copy(storage.data, items.data + first, count - first);
     atomic_store(&ring->write, advance_spsc(write, count, capacity), Memory_Order::RELEASE);
     return count;
 }
@@ -97,11 +98,11 @@ template <bool Growable, Is_Trivial_Value T>
 template <Is_Trivial_Value T>
 [[nodiscard]] inline usize read_spsc(
         SPSC_Ring *ring,
-        const T *data,
-        usize capacity,
-        T *items,
-        usize count) noexcept {
-    const usize read = atomic_load(&ring->read, Memory_Order::RELAXED);
+        Slice<const Identity<T>> storage,
+        Slice<T> items) noexcept {
+    const usize capacity = storage.size;
+    usize count          = items.size;
+    const usize read     = atomic_load(&ring->read, Memory_Order::RELAXED);
     if (count > spsc_distance(read, ring->cached_write, capacity)) {
         ring->cached_write    = atomic_load(&ring->write, Memory_Order::ACQUIRE);
         const usize available = spsc_distance(read, ring->cached_write, capacity);
@@ -111,8 +112,8 @@ template <Is_Trivial_Value T>
 
     const usize index = read < capacity ? read : read - capacity;
     const usize first = count < capacity - index ? count : capacity - index;
-    copy(items, data + index, first);
-    if (count > first) copy(items + first, data, count - first);
+    copy(items.data, storage.data + index, first);
+    if (count > first) copy(items.data + first, storage.data, count - first);
     atomic_store(&ring->read, advance_spsc(read, count, capacity), Memory_Order::RELEASE);
     return count;
 }
@@ -168,35 +169,35 @@ inline void destroy(SPSC_Queue<T, N> *queue) noexcept {
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline usize push_bulk(
         SPSC_Queue<T, N> *queue,
-        const Identity<T> *items,
-        usize count) noexcept {
+        Slice<const Identity<T>> items) noexcept {
     NOSTD_ASSERT(queue != nullptr);
-    NOSTD_ASSERT(items != nullptr || count == 0);
-    if (count == 0) return 0;
+    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
+    if (items.size == 0) return 0;
 
     if constexpr (N == 0) {
         auto *tail = queue->_tail;
-        if (tail && detail::write_spsc<true>(&tail->ring, static_cast<T *>(tail->data), tail->capacity, items, count)) [[likely]] {
-            return count;
+        if (tail && detail::write_spsc<true, T>(&tail->ring,
+                {static_cast<T *>(tail->data), tail->capacity}, items)) [[likely]] {
+            return items.size;
         }
 
         if (!is_valid(queue->allocator)) queue->allocator = get_allocator();
-        const usize capacity = grow_capacity(tail ? tail->capacity : 0, count, 8);
+        const usize capacity = grow_capacity(tail ? tail->capacity : 0, items.size, 8);
         auto *block = detail::create_spsc_block(queue->allocator, capacity, sizeof(T), alignof(T));
         if (!block) return 0;
-        copy(static_cast<T *>(block->data), items, count);
-        block->ring.write = count;
+        copy(static_cast<T *>(block->data), items.data, items.size);
+        block->ring.write  = items.size;
         queue->_tail       = block;
         atomic_store(tail ? &tail->next : &queue->_first, block, Memory_Order::RELEASE);
-        return count;
+        return items.size;
     } else {
-        return detail::write_spsc<false>(&queue->_ring, queue->data, N, items, count);
+        return detail::write_spsc<false, T>(&queue->_ring, queue->data, items);
     }
 }
 
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline bool try_push(SPSC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
-    return push_bulk(queue, &value, 1) != 0;
+    return push_bulk(queue, {&value, 1}) != 0;
 }
 
 template <Is_Trivial_Value T, usize N>
@@ -209,11 +210,10 @@ inline void push(SPSC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline usize pop_bulk(
         SPSC_Queue<T, N> *queue,
-        Identity<T> *items,
-        usize count) noexcept {
+        Slice<Identity<T>> items) noexcept {
     NOSTD_ASSERT(queue != nullptr);
-    NOSTD_ASSERT(items != nullptr || count == 0);
-    if (count == 0) return 0;
+    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
+    if (items.size == 0) return 0;
 
     if constexpr (N == 0) {
         if (!queue->_head) queue->_head = atomic_load(&queue->_first, Memory_Order::ACQUIRE);
@@ -221,21 +221,21 @@ template <Is_Trivial_Value T, usize N>
         while (auto *block = queue->_head) {
             // Acquire the link before reading the final write position of a sealed ring.
             auto *next = atomic_load(&block->next, Memory_Order::ACQUIRE);
-            popped += detail::read_spsc(&block->ring, static_cast<T *>(block->data),
-                    block->capacity, items + popped, count - popped);
-            if (popped == count || !next) break;
+            popped += detail::read_spsc(&block->ring,
+                    {static_cast<const T *>(block->data), block->capacity}, slice(items, popped));
+            if (popped == items.size || !next) break;
             queue->_head = next;
         }
         return popped;
     } else {
-        return detail::read_spsc(&queue->_ring, queue->data, N, items, count);
+        return detail::read_spsc(&queue->_ring, queue->data, items);
     }
 }
 
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline auto try_pop(SPSC_Queue<T, N> *queue) noexcept -> Queue_Pop_Result<T> {
     Queue_Pop_Result<T> result;
-    result.popped = pop_bulk(queue, &result.value, 1) != 0;
+    result.popped = pop_bulk(queue, {&result.value, 1}) != 0;
     return result;
 }
 
@@ -253,24 +253,24 @@ inline void format_one(Basic_Format_Buffer<Char> *buffer, const SPSC_Queue<T, N>
     NOSTD_ASSERT(buffer != nullptr);
 
     bool comma = false;
-    auto format_ring = [buffer, &comma](const detail::SPSC_Ring &ring, const T *data, usize capacity) noexcept {
-        usize index = ring.read < capacity ? ring.read : ring.read - capacity;
-        const usize count = detail::spsc_distance(ring.read, ring.write, capacity);
+    auto format_ring = [buffer, &comma](const detail::SPSC_Ring &ring, Slice<const T> storage) noexcept {
+        usize index = ring.read < storage.size ? ring.read : ring.read - storage.size;
+        const usize count = detail::spsc_distance(ring.read, ring.write, storage.size);
         for (usize i = 0; i < count; i += 1) {
             if (comma) append_ascii(buffer, ", ");
-            format_argument(buffer, data[index]);
+            format_argument(buffer, storage.data[index]);
             comma = true;
-            if (++index == capacity) index = 0;
+            if (++index == storage.size) index = 0;
         }
     };
 
     append(buffer, static_cast<Char>('['));
     if constexpr (N == 0) {
         for (auto *block = queue._head ? queue._head : queue._first; block; block = block->next) {
-            format_ring(block->ring, static_cast<const T *>(block->data), block->capacity);
+            format_ring(block->ring, {static_cast<const T *>(block->data), block->capacity});
         }
     } else {
-        format_ring(queue._ring, queue.data, N);
+        format_ring(queue._ring, queue.data);
     }
     append(buffer, static_cast<Char>(']'));
 }

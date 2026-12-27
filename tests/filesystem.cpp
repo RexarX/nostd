@@ -122,7 +122,8 @@ void test_filesystem() {
     CHECK(is_directory("nostd_test_files/a/b"));
 
     String hello = join_paths(root, "hello.txt");
-    CHECK(write_entire_file(hello, "hello") == File_Error::NONE);
+    const u8 greeting[] = {'h', 'e', 'l', 'l', 'o'};
+    CHECK(write_entire_file(hello, greeting) == File_Error::NONE);
 
     String loaded;
     CHECK(read_entire_file(hello, &loaded) == File_Error::NONE);
@@ -136,11 +137,11 @@ void test_filesystem() {
     const File adopted                      = create_file_from_native(native_handle);
     CHECK(is_open(adopted));
     CHECK(get_native_handle(adopted) == native_handle);
-    char buffer[8] = {};
+    u8 buffer[8]   = {};
     usize got      = 0;
-    CHECK(read(&file, buffer, 5, &got) == File_Error::NONE);
-    CHECK(got == 5);
-    CHECK(read(&file, buffer, 1, &got) == File_Error::NONE);
+    CHECK(read(&file, buffer, &got) == File_Error::NONE);
+    CHECK(got == 5 && buffer[0] == 'h' && buffer[4] == 'o');
+    CHECK(read(&file, {buffer, 1}, &got) == File_Error::NONE);
     CHECK(got == 0);
     u64 position = 0;
     CHECK(get_position(file, &position) == File_Error::NONE);
@@ -252,8 +253,9 @@ void test_filesystem() {
     CHECK(open(&file, buffered_path, File_Mode::WRITE) == File_Error::NONE);
     u8 storage[8] = {};
     Buffered_Writer writer;
-    init(&writer, &file, create_slice(storage, 8));
-    CHECK(write(&writer, "12345", 5) == File_Error::NONE);
+    init(&writer, &file, storage);
+    const u8 first[] = {'1', '2', '3', '4', '5'};
+    CHECK(write(&writer, first) == File_Error::NONE);
     CHECK(write(&writer, "67890ABCDE", 10) == File_Error::NONE);
     CHECK(print(&writer, "%", 42) == File_Error::NONE);
     CHECK(flush(&writer) == File_Error::NONE);
@@ -267,7 +269,8 @@ void test_filesystem() {
     CHECK(write_entire_file(lines_path, "one\r\ntwo\nthree-is-longer-than-eight\nlast") == File_Error::NONE);
     CHECK(open(&file, lines_path, File_Mode::READ) == File_Error::NONE);
     Buffered_Reader reader;
-    init(&reader, &file, create_slice(storage, 8));
+    init(&reader, &file, storage);
+    CHECK(read(&reader, {}, &got) == File_Error::NONE && got == 0);
     String line;
     init(&line);
     CHECK(read_line(&reader, &line));

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nostd/detail/slice_type.hpp>
+
 #include <nostd/assert.hpp>
 #include <nostd/algorithm.hpp>
 #include <nostd/hash.hpp>
@@ -12,19 +14,6 @@
 #include <nostd/detail/format_string.hpp>
 
 namespace nostd {
-
-template <typename T>
-struct Slice {
-    T *data    = nullptr;
-    usize size = 0;
-
-    [[nodiscard]] constexpr T &operator[](usize index) const noexcept;
-
-    // Slice<T> can be passed where Slice<const T> is expected.
-    template <typename U>
-        requires Is_Same<Remove_Const_Type<U>, T> && Is_Const<U>
-    [[nodiscard]] constexpr operator Slice<U>() const noexcept;
-};
 
 namespace detail {
 
@@ -42,87 +31,6 @@ template <typename T>
 concept Is_Slice = Slice_Tag<T>::value;
 
 } // namespace detail
-
-template <typename T>
-template <typename U>
-    requires Is_Same<Remove_Const_Type<U>, T> && Is_Const<U>
-[[nodiscard]] constexpr Slice<T>::operator Slice<U>() const noexcept {
-    return {.data = data, .size = size};
-}
-
-template <typename T>
-[[nodiscard]] constexpr T &Slice<T>::operator[](usize index) const noexcept {
-    NOSTD_ASSERT(data != nullptr);
-    if (index >= size) [[unlikely]] {
-        NOSTD_ASSERT(false, "Slice index (%) is out of bounds (size: %)!", index, size);
-        NOSTD_PANIC("Slice index is out of bounds!");
-    }
-    return data[index];
-}
-
-template <typename T>
-[[nodiscard]] constexpr T *try_get(Slice<T> view, usize index) noexcept {
-    if (index >= view.size) return nullptr;
-    NOSTD_ASSERT(view.data != nullptr);
-    return view.data + index;
-}
-
-template <typename T>
-[[nodiscard]] constexpr auto create_slice(T *data, usize size) noexcept -> Slice<T> {
-    NOSTD_ASSERT(data != nullptr || size == 0);
-    return {.data = data, .size = size};
-}
-
-template <typename T>
-constexpr void advance(Slice<T> *view, usize amount = 1) noexcept {
-    NOSTD_ASSERT(view != nullptr);
-    NOSTD_ASSERT(view->data != nullptr || view->size == 0);
-    NOSTD_ASSERT(amount <= view->size);
-    if (amount == 0) [[unlikely]] {
-        return;
-    }
-
-    view->data += amount;
-    view->size -= amount;
-}
-
-template <typename T>
-constexpr void retract(Slice<T> *view, usize amount = 1) noexcept {
-    NOSTD_ASSERT(view != nullptr);
-    NOSTD_ASSERT(view->data != nullptr || view->size == 0);
-    NOSTD_ASSERT(amount <= view->size, "Retract amount (%) exceeds size (%)!", amount, view->size);
-    if (amount == 0) [[unlikely]] {
-        return;
-    }
-
-    view->size -= amount;
-}
-
-template <typename T>
-[[nodiscard]] constexpr auto slice(Slice<T> view, usize offset) noexcept -> Slice<T> {
-    NOSTD_ASSERT(view.data != nullptr || view.size == 0);
-    NOSTD_ASSERT(offset <= view.size, "Slice offset (%) exceeds size (%)!", offset, view.size);
-
-    Slice<T> result;
-    result.size = view.size - offset;
-    if (view.data != nullptr) result.data = view.data + offset;
-    return result;
-}
-
-template <typename T>
-[[nodiscard]] constexpr auto slice(
-        Slice<T> view,
-        usize offset,
-        usize count) noexcept -> Slice<T> {
-    NOSTD_ASSERT(view.data != nullptr || view.size == 0);
-    NOSTD_ASSERT(offset <= view.size, "Slice offset (%) exceeds size (%)!", offset, view.size);
-    NOSTD_ASSERT(count <= view.size - offset, "Slice count (%) exceeds remaining size (%)!", count, view.size - offset);
-
-    Slice<T> result;
-    result.size = count;
-    if (view.data != nullptr) result.data = view.data + offset;
-    return result;
-}
 
 template <typename T, typename U>
     requires (!detail::Is_Slice<U>)
@@ -277,24 +185,6 @@ template <typename T, typename U>
     return contains(view.data, view.size, needle.data, needle.size);
 }
 
-template <typename T>
-[[nodiscard]] constexpr bool is_empty(Slice<T> view) noexcept {
-    return view.data == nullptr || view.size == 0;
-}
-
-template <typename T>
-[[nodiscard]] constexpr T *begin(Slice<T> view) noexcept {
-    NOSTD_ASSERT(view.data != nullptr || view.size == 0);
-    return view.data;
-}
-
-template <typename T>
-[[nodiscard]] constexpr T *end(Slice<T> view) noexcept {
-    NOSTD_ASSERT(view.data != nullptr || view.size == 0);
-    if (view.data == nullptr) return nullptr;
-    return view.data + view.size;
-}
-
 template <Is_Character Char, typename T>
 constexpr void format_one(Basic_Format_Buffer<Char> *buffer, Slice<T> value) noexcept {
     format_array(buffer, value.data, value.size);
@@ -333,11 +223,10 @@ template <typename T, typename Less>
     return is_sorted(view.data, view.size, less);
 }
 
-// The elements, not the pointer. One-byte values use FNV-1a. Wider values mix
-// hash() of each element, seeded with the count.
+// Hashes the elements in order.
 template <typename T>
 [[nodiscard]] constexpr u64 hash(Slice<T> view) noexcept {
-    return hash_range(view.data, view.size);
+    return hash_range(view);
 }
 
 } // namespace nostd

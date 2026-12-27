@@ -722,12 +722,12 @@ template <Is_Character Char, usize N>
 
 template <Is_Character T>
 [[nodiscard]] constexpr u64 fnv1a_hash(Basic_String_View<T> text, u64 hash = FNV_64_OFFSET_BIAS) noexcept {
-    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(text.data, text.size, hash);
+    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_64>(Slice{text.data, text.size}, hash);
 }
 
 template <Is_Character T>
 [[nodiscard]] constexpr u32 fnv1a_hash32(Basic_String_View<T> text, u32 hash = FNV_32_OFFSET_BIAS) noexcept {
-    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_32>(text.data, text.size, hash);
+    return detail::hash_units<detail::Byte_Hash_Kind::FNV1A_32>(Slice{text.data, text.size}, hash);
 }
 
 // FNV-1a of the code units, little-endian per unit. The view's size is the

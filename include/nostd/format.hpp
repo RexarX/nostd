@@ -355,7 +355,7 @@ constexpr void append_magnitude(
         Integer_Spec spec) noexcept {
     const u32 base = get_integer_base(spec.base);
     Char digits[64] = {};
-    usize count = 0;
+    usize count     = 0;
     do {
         const u32 digit = static_cast<u32>(value % base);
         digits[count]   = static_cast<Char>(get_digit_glyph(digit, spec.upper));
@@ -1041,7 +1041,10 @@ constexpr void format_tokens(
 
 template <typename Char, typename... Args>
 constexpr void format_to_unchecked(
-        Basic_Format_Buffer<Char> *buffer, const char *fmt, usize size, const Args &...args) noexcept {
+        Basic_Format_Buffer<Char> *buffer,
+        const char *fmt,
+        usize size, const
+        Args &...args) noexcept {
     format_tokens(buffer, fmt, size, [&](Basic_Format_Buffer<Char> *output, usize index) noexcept {
         write_arg(output, index, args...);
     });
@@ -1049,7 +1052,10 @@ constexpr void format_to_unchecked(
 
 template <typename Char>
 constexpr void check_runtime_format(
-        Basic_Format_Buffer<Char> *buffer, const char *text, usize size, usize count) noexcept {
+        Basic_Format_Buffer<Char> *buffer,
+        const char *text,
+        usize size,
+        usize count) noexcept {
     const Format_Check check = check_format(text, size, count);
     if (check.error == Format_Error::NONE) [[likely]] {
         return;

@@ -198,7 +198,7 @@ constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Stack<T> &val
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr u64 hash(const Stack<T> &stack) noexcept {
-    return hash_range(stack.items.data, stack.items.size);
+    return hash_range(to_slice(stack.items));
 }
 
 } // namespace nostd

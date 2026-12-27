@@ -6,9 +6,9 @@
 #include <nostd/meta.hpp>
 #include <nostd/parse.hpp>
 #include <nostd/platform.hpp>
-#include <nostd/slice.hpp>
 #include <nostd/string.hpp>
 #include <nostd/types.hpp>
+#include <nostd/detail/slice_type.hpp>
 #include <nostd/detail/string_view_type.hpp>
 
 namespace nostd {
@@ -81,7 +81,7 @@ struct Args_Syntax {
 };
 
 inline constexpr Args_Syntax DEFAULT_ARG_SYNTAX = {
-    .option_prefixes = {.data = DEFAULT_ARG_PREFIXES, .size = 1},
+    .option_prefixes = DEFAULT_ARG_PREFIXES,
     .end_of_options  = "--",
     .value_separator = '=',
     .list_separator  = ',',
@@ -206,15 +206,14 @@ template <Is_Args_Value T>
 
 template <Is_Args_Value T>
 [[nodiscard]] constexpr Args_Output bind_args_buffer(
-        T *data,
-        usize capacity,
+        Slice<T> buffer,
         usize *size) noexcept {
-    NOSTD_ASSERT(data != nullptr || capacity == 0);
+    NOSTD_ASSERT(buffer.data != nullptr || buffer.size == 0);
     NOSTD_ASSERT(size != nullptr);
     return {
-        .destination = data == nullptr ? Any{} : create_any(data),
+        .destination = buffer.data == nullptr ? Any{} : create_any(buffer.data),
         .size = size,
-        .capacity = capacity,
+        .capacity = buffer.size,
         .write = write_args_buffer<T>
     };
 }
@@ -267,14 +266,13 @@ template <Is_Args_Value T>
     requires Is_Trivial_Value<T>
 [[nodiscard]] constexpr Args_Option bind_arg(
         String_View name,
-        T *data,
-        usize capacity,
+        Slice<T> buffer,
         usize *size,
         Args_Option_Info info = {}) noexcept {
     return {
         .name = name,
         .info = info,
-        .output = detail::bind_args_buffer(data, capacity, size),
+        .output = detail::bind_args_buffer(buffer, size),
         .kind = Args_Kind::LIST
     };
 }
@@ -288,17 +286,15 @@ template <Is_Args_Value T>
 template <Is_Args_Value T>
     requires Is_Trivial_Value<T>
 [[nodiscard]] constexpr Args_Positionals bind_positionals(
-        T *data,
-        usize capacity,
+        Slice<T> buffer,
         usize *size) noexcept {
-    return {.output = detail::bind_args_buffer(data, capacity, size)};
+    return {.output = detail::bind_args_buffer(buffer, size)};
 }
 
 [[nodiscard]] constexpr Args_Positionals bind_positionals(
-        String_View *data,
-        usize capacity,
+        Slice<String_View> buffer,
         usize *size) noexcept {
-    return bind_positionals<String_View>(data, capacity, size);
+    return bind_positionals<String_View>(buffer, size);
 }
 
 namespace detail {
