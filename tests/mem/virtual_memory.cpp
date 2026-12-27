@@ -1,5 +1,6 @@
-#include <nostd/mem/common.hpp>
 #include <nostd/mem/virtual_memory.hpp>
+
+#include <nostd/mem/common.hpp>
 
 #include "../check.hpp"
 

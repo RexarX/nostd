@@ -403,7 +403,7 @@ template <typename Unit>
         const Decoded decoded = decode_utf8(rest);
         if (decoded.size == 0) break;
 
-        char encoded[4];
+        char encoded[4] = {};
         const usize count = encode_utf8(to_lower(decoded.code_point), {.data = encoded, .size = 4});
         if (count == 0) break;
         if (!dry_run && count > destination.size - result.written) break;

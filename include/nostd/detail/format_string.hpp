@@ -358,7 +358,7 @@ struct Runtime_Format_String {
 
 template <usize N>
 [[nodiscard]] constexpr Runtime_Format_String runtime_format(const char (&literal)[N]) noexcept {
-    Runtime_Format_String result{};
+    Runtime_Format_String result;
     result.data = literal;
     result.size = literal[N - 1] == '\0' ? N - 1 : N;
     return result;

@@ -593,7 +593,7 @@ template <Is_Trivial_Value T>
                 dest = buffer;
             }
 
-            usize offset[256];
+            usize offset[256] = {};
             offset[0] = 0;
             for (u32 byte = 1; byte < 256; byte += 1) {
                 offset[byte] = offset[byte - 1] + histogram[pass][byte - 1];

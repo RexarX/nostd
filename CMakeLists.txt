@@ -58,6 +58,7 @@ option(NOSTD_SYSTEM_INCLUDES
 set(NOSTD_HEADERS
     include/nostd/detail/format_string.hpp
     include/nostd/detail/hash_slots.hpp
+    include/nostd/detail/queue.hpp
     include/nostd/detail/unicode_case.hpp
     include/nostd/mem/allocator.hpp
     include/nostd/mem/arena.hpp
@@ -98,6 +99,7 @@ set(NOSTD_HEADERS
     include/nostd/macro.hpp
     include/nostd/math.hpp
     include/nostd/meta.hpp
+    include/nostd/mpmc_queue.hpp
     include/nostd/native.hpp
     include/nostd/panic.hpp
     include/nostd/parse.hpp
@@ -113,6 +115,7 @@ set(NOSTD_HEADERS
     include/nostd/sort.hpp
     include/nostd/source_code_location.hpp
     include/nostd/spin_lock.hpp
+    include/nostd/spsc_queue.hpp
     include/nostd/stack_trace.hpp
     include/nostd/stack.hpp
     include/nostd/string.hpp
@@ -139,12 +142,14 @@ set(NOSTD_SOURCES
     src/assert.cpp
     src/filesystem.cpp
     src/format.cpp
+    src/mpmc_queue.cpp
     src/thread_pool.cpp
     src/panic.cpp
     src/print.cpp
     src/random.cpp
     src/sleep.cpp
     src/spin_lock.cpp
+    src/spsc_queue.cpp
     src/stack_trace.cpp
 
 )

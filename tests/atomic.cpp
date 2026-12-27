@@ -1,5 +1,7 @@
 #include <nostd/atomic.hpp>
 
+#include <nostd/types.hpp>
+
 #include "check.hpp"
 
 using namespace nostd;
@@ -88,7 +90,7 @@ void test_atomic() {
     CHECK(atomic_sub(&precise, 1.0) == 4.0);
     CHECK(precise == 3.0);
 
-    int values[4]{};
+    int values[4] = {};
     int *pointer = nullptr;
     CHECK(atomic_load(&pointer) == nullptr);
     atomic_store(&pointer, &values[0], Memory_Order::RELEASE);

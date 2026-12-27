@@ -3,15 +3,16 @@
 #include <nostd/algorithm.hpp>
 #include <nostd/assert.hpp>
 #include <nostd/checked.hpp>
-#include <nostd/detail/format_string.hpp>
 #include <nostd/hash.hpp>
-#include <nostd/mem/allocator.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/slice.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/allocator.hpp>
+#include <nostd/mem/common.hpp>
+#include <nostd/detail/format_string.hpp>
+#include <nostd/detail/queue.hpp>
 
 namespace nostd {
 
@@ -33,12 +34,6 @@ struct Queue {
     [[nodiscard]] constexpr T &operator[](usize index) noexcept;
     [[nodiscard]] constexpr const T &operator[](usize index) const noexcept;
     [[nodiscard]] constexpr operator Slice<T>() noexcept;
-};
-
-template <Is_Trivial_Value T>
-struct Queue_Pop_Result {
-    T value     = {};
-    bool popped = false;
 };
 
 namespace detail {

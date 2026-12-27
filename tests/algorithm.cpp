@@ -1,4 +1,5 @@
 #include <nostd/algorithm.hpp>
+
 #include <nostd/types.hpp>
 
 #include "check.hpp"

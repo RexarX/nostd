@@ -1,6 +1,8 @@
 #include <nostd/any.hpp>
 
+#include <nostd/types.hpp>
 #include <nostd/assert.hpp>
+#include <nostd/hash.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/source_code_location.hpp>
 #include <nostd/string_view.hpp>

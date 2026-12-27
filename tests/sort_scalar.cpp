@@ -1,10 +1,11 @@
+#include <nostd/sort.hpp>
+
 #include <nostd/algorithm.hpp>
 #include <nostd/bit.hpp>
+#include <nostd/meta.hpp>
+#include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
-#include <nostd/meta.hpp>
-#include <nostd/sort.hpp>
-#include <nostd/types.hpp>
 
 #include "check.hpp"
 #include "sort_random.hpp"

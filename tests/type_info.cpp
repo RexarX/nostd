@@ -1,9 +1,10 @@
+#include <nostd/type_info.hpp>
+
 #include <nostd/assert.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/reflection.hpp>
 #include <nostd/source_code_location.hpp>
 #include <nostd/string_view.hpp>
-#include <nostd/type_info.hpp>
 #include <nostd/types.hpp>
 
 #include <stddef.h>
@@ -46,7 +47,7 @@ static_assert(incomplete_info->size == 0 && incomplete_info->alignment == 0);
 static_assert(get_type_info(forward)->size == 0);
 
 struct alignas(32) Forward {
-    u8 bytes[32];
+    u8 bytes[32] = {};
 };
 
 constexpr const Type_Info *complete_info = get_type_info<Forward>();
@@ -239,7 +240,7 @@ void test_reflection_casts() {
     CHECK(try_get_integer_type_info(float_info) == nullptr);
     CHECK(try_get_integer_type_info(nullptr) == nullptr);
 
-    sample::Forward forward{};
+    sample::Forward forward;
     CHECK(try_cast<sample::Forward>(&forward, sample::incomplete_info) == &forward);
     CHECK(try_cast<sample::Forward>(&forward, sample::complete_info) == &forward);
 

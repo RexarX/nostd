@@ -1,12 +1,13 @@
+#include <nostd/sort.hpp>
+
 #include <nostd/algorithm.hpp>
 #include <nostd/array.hpp>
 #include <nostd/bit.hpp>
 #include <nostd/compiler.hpp>
+#include <nostd/slice.hpp>
+#include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
-#include <nostd/slice.hpp>
-#include <nostd/sort.hpp>
-#include <nostd/types.hpp>
 
 #include "check.hpp"
 #include "sort_random.hpp"
@@ -88,7 +89,7 @@ void fill_pattern(s32 *data, usize size, Pattern pattern, u64 *state) noexcept {
 }
 
 void check_against(const s32 *input, usize size, const s32 *expected, void (*sort)(s32 *, usize)) noexcept {
-    Array<s32> actual{};
+    Array<s32> actual;
     init(&actual, size);
     resize(&actual, size);
     if (size > 0) copy(actual.data, input, size);
@@ -99,13 +100,13 @@ void check_against(const s32 *input, usize size, const s32 *expected, void (*sor
 }
 
 void check_s32_pattern(const s32 *input, usize size) noexcept {
-    Array<s32> by_heap{};
+    Array<s32> by_heap;
     init(&by_heap, size);
     resize(&by_heap, size);
     if (size > 0) copy(by_heap.data, input, size);
     heap_sort(by_heap.data, by_heap.size);
 
-    Array<s32> by_intro{};
+    Array<s32> by_intro;
     init(&by_intro, size);
     resize(&by_intro, size);
     if (size > 0) copy(by_intro.data, input, size);
@@ -131,14 +132,14 @@ void check_s32_pattern(const s32 *input, usize size) noexcept {
 }
 
 void check_descending(const s32 *input, usize size) noexcept {
-    Array<s32> expected{};
+    Array<s32> expected;
     init(&expected, size);
     resize(&expected, size);
     if (size > 0) copy(expected.data, input, size);
     insertion_sort(expected.data, expected.size, descending);
 
     auto check = [&](void (*sort)(s32 *, usize)) {
-        Array<s32> actual{};
+        Array<s32> actual;
         init(&actual, size);
         resize(&actual, size);
         if (size > 0) copy(actual.data, input, size);
@@ -159,14 +160,14 @@ void check_descending(const s32 *input, usize size) noexcept {
 }
 
 void check_stable(const Record *input, usize size) noexcept {
-    Array<Record> expected{};
+    Array<Record> expected;
     init(&expected, size);
     resize(&expected, size);
     if (size > 0) copy(expected.data, input, size);
     insertion_sort(expected.data, expected.size, record_key_less);
 
     auto check = [&](void (*sort)(Record *, usize)) {
-        Array<Record> actual{};
+        Array<Record> actual;
         init(&actual, size);
         resize(&actual, size);
         if (size > 0) copy(actual.data, input, size);
@@ -306,7 +307,7 @@ void test_sort() {
     u64 state = 0x123456789abcdefull;
     for (usize size : sizes) {
         for (Pattern pattern : patterns) {
-            Array<s32> input{};
+            Array<s32> input;
             init(&input, size);
             resize(&input, size);
             fill_pattern(input.data, input.size, pattern, &state);
@@ -387,7 +388,7 @@ void test_sort() {
     CHECK(array[0] == 4);
     destroy(&array);
 
-    Static_Array<s32, 8> fixed{};
+    Array<s32, 8> fixed;
     append(&fixed, s32{3});
     append(&fixed, s32{1});
     append(&fixed, s32{2});

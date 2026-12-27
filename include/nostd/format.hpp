@@ -354,7 +354,7 @@ constexpr void append_magnitude(
         u64 value,
         Integer_Spec spec) noexcept {
     const u32 base = get_integer_base(spec.base);
-    Char digits[64];
+    Char digits[64] = {};
     usize count = 0;
     do {
         const u32 digit = static_cast<u32>(value % base);
@@ -392,7 +392,7 @@ constexpr void append_fraction(
         u32 width,
         bool keep_zeros) noexcept {
     constexpr u32 capacity = 16;
-    Char text[capacity];
+    Char text[capacity] = {};
     if (width > capacity) width = capacity;
     if (width == 0) return;
 

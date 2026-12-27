@@ -139,7 +139,7 @@ void test_allocator() {
     void *discard = allocate(8);
     CHECK(resize(discard, 8, 0) == nullptr);
 
-    Counting counting{};
+    Counting counting;
     Allocator counting_allocator{counting_proc, &counting};
     {
         NOSTD_PUSH_ALLOCATOR(counting_allocator);

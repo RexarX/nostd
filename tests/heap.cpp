@@ -1,9 +1,15 @@
+#include <nostd/heap.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/algorithm.hpp>
+#include <nostd/array.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
-#include <nostd/heap.hpp>
+#include <nostd/slice.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/string_view.hpp>
 
 #include "check.hpp"
 
@@ -17,7 +23,7 @@ namespace {
 
 constexpr int comptime_heap() noexcept {
     int status = 1;
-    Heap<int> values{};
+    Heap<int> values;
     push(&values, 4);
     push(&values, 3);
     push(&values, 2);
@@ -34,7 +40,7 @@ constexpr int comptime_heap() noexcept {
     if (status == 1 && (heap_view.size != values.items.size || heap_editable.size != heap_view.size)) status = 22;
     if (status == 1 && heap_view.size > 0 && heap_editable[0] != heap_view[0]) status = 23;
 
-    Heap<int> copy{};
+    Heap<int> copy;
     push(&copy, 4);
     push(&copy, 3);
     push(&copy, 2);
@@ -50,7 +56,7 @@ constexpr int comptime_heap() noexcept {
     if (status == 1 && pop(&values) != 3) status = 14;
     if (status == 1 && pop(&values) != 4) status = 15;
 
-    Heap<int> maximum{};
+    Heap<int> maximum;
     push(&maximum, 1, greater_int);
     push(&maximum, 3, greater_int);
     push(&maximum, 2, greater_int);
@@ -63,7 +69,7 @@ constexpr int comptime_heap() noexcept {
     if (status == 1 && (!is_empty(values) || !is_valid(values))) status = 12;
     const Heap_Pop_Result<int> empty = try_pop(&values);
     if (status == 1 && (empty.popped || !is_empty(values))) status = 16;
-    Heap<int> once{};
+    Heap<int> once;
     push(&once, 9);
     const Heap_Pop_Result<int> got = try_pop(&once, greater_int);
     if (status == 1 && (!got.popped || got.value != 9 || !is_empty(once))) status = 17;
@@ -76,7 +82,7 @@ constexpr int comptime_heap() noexcept {
 
 void push_shuffled(Heap<int> *heap) noexcept {
     u32 state = 0x12345678u;
-    int keys[32];
+    int keys[32] = {};
     for (int index = 0; index < 32; index += 1) {
         keys[index] = index + 1;
     }
@@ -95,7 +101,7 @@ void push_shuffled(Heap<int> *heap) noexcept {
 
 void test_heap() {
     CHECK(comptime_heap() == 1);
-    Heap<int> values{};
+    Heap<int> values;
     CHECK(is_empty(values));
     CHECK(get_top(&values) == nullptr);
     CHECK(is_valid(values));
@@ -124,8 +130,8 @@ void test_heap() {
     }
     CHECK(previous == 32);
 
-    Heap<int> left{};
-    Heap<int> right{};
+    Heap<int> left;
+    Heap<int> right;
     push(&left, 1);
     push(&left, 3);
     push(&left, 2);
@@ -153,7 +159,7 @@ void test_heap() {
     destroy(&left);
     destroy(&right);
 
-    Heap<int> indexed{};
+    Heap<int> indexed;
     for (int item = 1; item <= 7; item += 1) {
         push(&indexed, item);
     }
@@ -171,7 +177,7 @@ void test_heap() {
     }
     destroy(&indexed);
 
-    Heap<int> maximum{};
+    Heap<int> maximum;
     push(&maximum, 1, greater_int);
     push(&maximum, 3, greater_int);
     push(&maximum, 2, greater_int);
@@ -185,7 +191,7 @@ void test_heap() {
     CHECK(pop(&maximum, greater_int) == 1);
     destroy(&maximum);
 
-    Heap<u8> bytes{};
+    Heap<u8> bytes;
     push(&bytes, u8{3});
     push(&bytes, u8{1});
     push(&bytes, u8{2});
@@ -193,11 +199,11 @@ void test_heap() {
     CHECK(to_string_view(format<32>("%", bytes)) == "[1, 3, 2]");
     destroy(&bytes);
 
-    Heap<s64> widened{};
+    Heap<s64> widened;
     push(&widened, s64{1});
     push(&widened, s64{3});
     push(&widened, s64{2});
-    Heap<int> narrowed{};
+    Heap<int> narrowed;
     push(&narrowed, 1);
     push(&narrowed, 3);
     push(&narrowed, 2);
@@ -207,11 +213,11 @@ void test_heap() {
     destroy(&widened);
     destroy(&narrowed);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Heap<int> from_arena{};
+    Heap<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     push(&from_arena, 4);
     push(&from_arena, 1);
@@ -222,7 +228,7 @@ void test_heap() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Heap<int> temporary{};
+        Heap<int> temporary;
         push(&temporary, 8);
         push(&temporary, 3);
         CHECK(*get_top(&temporary) == 3);
@@ -231,7 +237,7 @@ void test_heap() {
     }
     destroy_temporary_storage();
 
-    Heap<int> fitted{};
+    Heap<int> fitted;
     for (int item = 1; item <= 9; item += 1) {
         push(&fitted, item);
     }

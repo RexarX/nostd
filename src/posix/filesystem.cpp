@@ -56,7 +56,7 @@ constexpr usize IO_CHUNK = 0x40000000u;
 }
 
 [[nodiscard]] File_Error copy_bytes(int from, int to) noexcept {
-    u8 buffer[8192];
+    u8 buffer[8192] = {};
     while (true) {
         const auto got = ::read(from, buffer, sizeof(buffer));
         if (got < 0) {

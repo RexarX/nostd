@@ -29,7 +29,7 @@ template <Is_Signed_Integer T>
         else return static_cast<T>(S64_MIN);
     } else {
         static_assert(sizeof(T) == 0, "Unhandled signed integer!");
-        return T{};
+        return {};
     }
 }
 
@@ -52,7 +52,7 @@ template <Is_Signed_Integer T>
         else return static_cast<T>(S64_MAX);
     } else {
         static_assert(sizeof(T) == 0, "Unhandled signed integer!");
-        return T{};
+        return {};
     }
 }
 

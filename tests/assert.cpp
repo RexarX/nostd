@@ -121,7 +121,7 @@ void test_assert() {
     CHECK(g_message[0] == 'a' && g_message[1] == '\0' && g_message[2] == 'b');
     CHECK(g_terminated);
 
-    char long_message[ASSERTION_MESSAGE_CAPACITY + 1]{};
+    char long_message[ASSERTION_MESSAGE_CAPACITY + 1] = {};
     for (usize index = 0; index < ASSERTION_MESSAGE_CAPACITY; index += 1) {
         long_message[index] = 'a';
     }

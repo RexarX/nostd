@@ -1,14 +1,24 @@
+#include <nostd/string.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/array.hpp>
+#include <nostd/compiler.hpp>
+#include <nostd/format.hpp>
+#include <nostd/hash.hpp>
+#include <nostd/slice.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/bump.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/string.hpp>
 
 #include "check.hpp"
 
 using namespace nostd;
 
 consteval bool comptime_static_string() noexcept {
-    Static_String<8> fixed{};
+    Static_String<8> fixed;
     if (!try_append(&fixed, "hi")) return false;
     if (try_get(&fixed, 0) == nullptr || *try_get(&fixed, 0) != 'h' || try_get(fixed, fixed.size) != nullptr) return false;
     append(&fixed, to_string_view(fixed));
@@ -39,7 +49,7 @@ consteval bool comptime_static_string() noexcept {
 
 #if NOSTD_HAS_CONSTEXPR_ALLOCATION
 consteval bool comptime_string() noexcept {
-    String text{};
+    String text;
     append(&text, "hello");
     if (!(text == "hello") || text.data[text.size] != '\0') return false;
     if (try_get(&text, 0) == nullptr || *try_get(&text, 0) != 'h' || try_get(text, text.size) != nullptr) return false;
@@ -72,7 +82,7 @@ consteval bool comptime_string() noexcept {
     destroy(&joined);
     if (!joined_ok) return false;
 
-    Static_String<8> aliased{};
+    Static_String<8> aliased;
     append(&aliased, "aba");
     if (replace_all(&aliased, to_string_view(aliased), "x") != 1 || !(aliased == "x")) return false;
     return true;
@@ -92,7 +102,7 @@ void test_string() {
 #if NOSTD_HAS_CONSTEXPR_ALLOCATION
     CHECK(comptime_string());
 #endif
-    String text{};
+    String text;
     append(&text, "hello");
     CHECK(text.size == 5);
     CHECK(text.capacity == STRING_MIN_CAPACITY);
@@ -174,11 +184,11 @@ void test_string() {
     destroy(&again);
     destroy(&text);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    String on_arena{};
+    String on_arena;
     init(&on_arena, to_allocator(&arena), 4);
     append(&on_arena, "abcd");
     append(&on_arena, "ef");
@@ -187,13 +197,13 @@ void test_string() {
     destroy(&on_arena);
     destroy(&arena);
 
-    Arena fixed{};
-    Arena_Options fixed_options{};
+    Arena fixed;
+    Arena_Options fixed_options;
     fixed_options.initial_capacity = 64;
     fixed_options.max_capacity     = 64;
     fixed_options.growth           = Arena_Growth::FIXED;
     init(&fixed, fixed_options);
-    String tight{};
+    String tight;
     init_with_allocator(&tight, to_allocator(&fixed));
     CHECK(try_reserve(&tight, 4));
     char *kept = tight.data;
@@ -237,10 +247,10 @@ void test_string() {
     CHECK(get_used_bytes(append_bump) == repeated.capacity + 1);
     destroy(&repeated);
 
-    alignas(char) u8 blocked_storage[8];
+    alignas(char) u8 blocked_storage[8] = {};
     Bump blocked_bump;
     init(&blocked_bump, blocked_storage, sizeof(blocked_storage));
-    String blocked{};
+    String blocked;
     init_with_allocator(&blocked, to_allocator(&blocked_bump));
     CHECK(try_reserve(&blocked, 4));
     append(&blocked, "ab");
@@ -261,7 +271,7 @@ void test_string() {
     }
     destroy_temporary_storage();
 
-    Static_String<4> fixed_text{};
+    Static_String<4> fixed_text;
     CHECK(is_empty(fixed_text));
     CHECK(try_append(&fixed_text, "hi"));
     CHECK(fixed_text == "hi");
@@ -292,7 +302,7 @@ void test_string() {
     CHECK(fixed_text == "A");
     CHECK(fixed_text.data[1] == '\0');
 
-    Static_String<8> wide{};
+    Static_String<8> wide;
     CHECK(format_append(&wide, "n=%", 3) == Format_Error::NONE);
     CHECK(wide == "n=3");
     CHECK(format_append(&wide, " too long for this buffer") == Format_Error::TRUNCATED);
@@ -315,14 +325,21 @@ void test_string() {
 
     Static_String<8> sorted;
     append(&sorted, "cba");
+    String owned = create_string(sorted);
+    CHECK(!is_sorted(sorted) && !is_sorted(owned));
+    CHECK(hash(sorted) == hash("cba") && hash(owned) == hash(sorted));
     sort(&sorted);
-    CHECK(sorted == "abc");
-    CHECK(is_sorted(sorted));
-
-    String owned = create_string("zyx");
     stable_sort(&owned);
-    CHECK(owned == "xyz");
-    CHECK(is_sorted(owned));
+    CHECK(is_sorted(sorted) && is_sorted(owned));
+    CHECK(to_string_view(format<16>("%/%", sorted, owned)) == "abc/abc");
+    CHECK(hash(sorted) == hash("abc") && hash(owned) == hash(sorted));
+
+    constexpr auto descending = [](char left, char right) { return left > right; };
+    stable_sort(&sorted, descending);
+    sort(&owned, descending);
+    CHECK(is_sorted(sorted, descending) && is_sorted(owned, descending));
+    CHECK(sorted == "cba" && owned == "cba");
+    CHECK(sorted.data[sorted.size] == '\0' && owned.data[owned.size] == '\0');
     destroy(&owned);
 
     String endings = create_string("a\r\nb\rc\n");
@@ -330,7 +347,7 @@ void test_string() {
     CHECK(endings == "a\nb\nc\n");
     destroy(&endings);
 
-    Static_String<16> static_endings{};
+    Static_String<16> static_endings;
     append(&static_endings, "a\r\nb\r");
     normalize_line_endings(&static_endings);
     CHECK(static_endings == "a\nb\n");

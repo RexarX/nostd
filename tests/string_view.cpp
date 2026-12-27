@@ -1,5 +1,11 @@
 #include <nostd/string_view.hpp>
 
+#include <nostd/types.hpp>
+#include <nostd/algorithm.hpp>
+#include <nostd/format.hpp>
+#include <nostd/hash.hpp>
+#include <nostd/sort.hpp>
+
 #include "check.hpp"
 
 using namespace nostd;
@@ -17,6 +23,8 @@ void test_string_view() {
     retract(&text, 1);
     CHECK(text == "esting a thin");
     CHECK(text.data == data + 1);
+    CHECK(to_string_view(format<32>("<%>", text)) == "<esting a thin>");
+    CHECK(hash(text) == hash("esting a thin"));
 
     text = "testing a thing";
     const Find_Index first_t = find_index(text, 't', 1);

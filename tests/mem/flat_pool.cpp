@@ -1,13 +1,15 @@
-#include <nostd/mem/common.hpp>
 #include <nostd/mem/flat_pool.hpp>
+
+#include <nostd/mem/allocator.hpp>
+#include <nostd/mem/common.hpp>
 
 #include "../check.hpp"
 
 using namespace nostd;
 
 void test_flat_pool() {
-    Flat_Pool pool{};
-    Flat_Pool_Options options{};
+    Flat_Pool pool;
+    Flat_Pool_Options options;
     options.reserve          = 1024 * 1024;
     options.poison_on_reset  = true;
     options.decommit_on_reset = false;

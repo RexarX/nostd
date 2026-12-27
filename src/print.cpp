@@ -29,7 +29,7 @@ void chunk_flush(Text_Chunk *chunk) noexcept {
 }
 
 void chunk_code_point(Text_Chunk *chunk, u32 code_point) noexcept {
-    char16 encoded[2];
+    char16 encoded[2] = {};
     const usize count = encode_utf16(code_point, Slice<char16>{encoded, 2});
     if (count == 0) return;
     if (chunk->size + count > TEXT_CHUNK) chunk_flush(chunk);
@@ -54,7 +54,7 @@ void chunk_flush(Text_Chunk *chunk) noexcept {
 }
 
 void chunk_code_point(Text_Chunk *chunk, u32 code_point) noexcept {
-    char encoded[4];
+    char encoded[4] = {};
     const usize count = encode_utf8(code_point, Slice<char>{encoded, 4});
     if (count == 0) return;
     if (chunk->size + count > TEXT_CHUNK) chunk_flush(chunk);

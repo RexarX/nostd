@@ -42,7 +42,7 @@ inline void panic(
     if constexpr (sizeof...(Args) == 0) {
         detail::panic_with_message(fmt.data, fmt.size, location);
     } else {
-        char storage[PANIC_MESSAGE_CAPACITY];
+        char storage[PANIC_MESSAGE_CAPACITY] = {};
         const usize size = detail::format_diagnostic_message(
                 storage, PANIC_MESSAGE_CAPACITY, {fmt.data, fmt.size}, false, args...);
         detail::panic_with_message(storage, size, location);
@@ -57,7 +57,7 @@ inline void panic(
     if constexpr (sizeof...(Args) == 0) {
         detail::panic_with_message(fmt.data, fmt.size, location);
     } else {
-        char storage[PANIC_MESSAGE_CAPACITY];
+        char storage[PANIC_MESSAGE_CAPACITY] = {};
         const usize size = detail::format_diagnostic_message(
                 storage, PANIC_MESSAGE_CAPACITY, fmt, true, args...);
         detail::panic_with_message(storage, size, location);

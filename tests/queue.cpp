@@ -1,10 +1,16 @@
+#include <nostd/queue.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/algorithm.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/slice.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/bump.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/queue.hpp>
-#include <nostd/string_view.hpp>
 
 #include "check.hpp"
 
@@ -13,7 +19,7 @@ using namespace nostd;
 namespace {
 
 constexpr int comptime_queue() noexcept {
-    Queue<int> values{};
+    Queue<int> values;
     for (int item = 1; item <= 8; item += 1) {
         push(&values, item);
     }
@@ -53,7 +59,7 @@ constexpr int comptime_queue() noexcept {
     if (!is_empty(values) || values.head != 0) return 0;
     if (!is_sorted(values)) return 0;
 
-    Queue<int> mixed{};
+    Queue<int> mixed;
     for (int item = 1; item <= 8; item += 1) {
         push(&mixed, item);
     }
@@ -81,7 +87,7 @@ constexpr int comptime_queue() noexcept {
 
 void test_queue() {
     CHECK(comptime_queue() == 1);
-    Queue<int> values{};
+    Queue<int> values;
     CHECK(is_empty(values));
     CHECK(get_first(&values) == nullptr);
     CHECK(get_last(&values) == nullptr);
@@ -126,7 +132,7 @@ void test_queue() {
     CHECK(hash(values) == hash_range(wrapped, 8));
     CHECK(to_string_view(format<64>("%", values)) == "[4, 5, 6, 7, 8, 4, 5, 6]");
 
-    Queue<s64> same_order{};
+    Queue<s64> same_order;
     for (s64 item : wrapped) {
         push(&same_order, item);
     }
@@ -141,7 +147,7 @@ void test_queue() {
     CHECK(*get_last(&values) == 9);
     destroy(&same_order);
 
-    Queue<int> shifted{};
+    Queue<int> shifted;
     for (int item = 7; item <= 9; item += 1) {
         push(&shifted, item);
     }
@@ -151,7 +157,7 @@ void test_queue() {
     CHECK(pop(&shifted) == 7);
     CHECK(pop(&shifted) == 8);
     CHECK(pop(&shifted) == 9);
-    Queue<int> plain{};
+    Queue<int> plain;
     for (int item = 1; item <= 5; item += 1) {
         push(&plain, item);
     }
@@ -161,7 +167,7 @@ void test_queue() {
     destroy(&shifted);
     destroy(&plain);
 
-    Queue<u8> bytes{};
+    Queue<u8> bytes;
     for (u8 item = 1; item <= 8; item += 1) {
         push(&bytes, item);
     }
@@ -181,11 +187,11 @@ void test_queue() {
     destroy(&values);
     CHECK(values.data == nullptr);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Queue<int> from_arena{};
+    Queue<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     push(&from_arena, 11);
     push(&from_arena, *get_first(&from_arena));
@@ -194,13 +200,13 @@ void test_queue() {
     destroy(&from_arena);
     destroy(&arena);
 
-    Arena fixed{};
-    Arena_Options fixed_options{};
+    Arena fixed;
+    Arena_Options fixed_options;
     fixed_options.initial_capacity = 64;
     fixed_options.max_capacity     = 64;
     fixed_options.growth           = Arena_Growth::FIXED;
     init(&fixed, fixed_options);
-    Queue<int> tight{};
+    Queue<int> tight;
     init_with_allocator(&tight, to_allocator(&fixed));
     CHECK(try_reserve(&tight, 2));
     CHECK(tight.capacity == 2);
@@ -212,7 +218,7 @@ void test_queue() {
     destroy(&tight);
     destroy(&fixed);
 
-    Queue<int> fitted{};
+    Queue<int> fitted;
     for (int item = 1; item <= 8; item += 1) {
         push(&fitted, item);
     }
@@ -239,10 +245,10 @@ void test_queue() {
     CHECK(pop(&fitted) == 7);
     destroy(&fitted);
 
-    alignas(int) u8 blocked_storage[sizeof(int) * 5];
-    Bump blocked_bump{};
+    alignas(int) u8 blocked_storage[sizeof(int) * 5] = {};
+    Bump blocked_bump;
     init(&blocked_bump, blocked_storage, sizeof(blocked_storage));
-    Queue<int> blocked{};
+    Queue<int> blocked;
     init_with_allocator(&blocked, to_allocator(&blocked_bump));
     CHECK(try_reserve(&blocked, 4));
     push(&blocked, 1);
@@ -261,7 +267,7 @@ void test_queue() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Queue<int> temporary{};
+        Queue<int> temporary;
         push(&temporary, 8);
         CHECK(*get_first(&temporary) == 8);
         CHECK(temporary.capacity == QUEUE_MIN_CAPACITY);
@@ -269,7 +275,7 @@ void test_queue() {
     }
     destroy_temporary_storage();
 
-    Queue<int> mixed{};
+    Queue<int> mixed;
     for (int item = 1; item <= 8; item += 1) {
         push(&mixed, item);
     }

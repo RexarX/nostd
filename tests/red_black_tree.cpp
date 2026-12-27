@@ -1,10 +1,13 @@
+#include <nostd/red_black_tree.hpp>
+
+#include <nostd/types.hpp>
 #include <nostd/binary_tree.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/red_black_tree.hpp>
-#include <nostd/string_view.hpp>
 
 #include "check.hpp"
 
@@ -26,7 +29,7 @@ struct Pair {
 }
 
 constexpr int comptime_red_black_tree() noexcept {
-    Red_Black_Tree<int> values{};
+    Red_Black_Tree<int> values;
     for (int item = 1; item <= 7; item += 1) {
         const Red_Black_Tree_Insert result = insert(&values, item);
         if (!result.inserted || !is_valid(values)) return 0;
@@ -73,14 +76,14 @@ void check_order(const Red_Black_Tree<int> &tree, const int *expected, usize cou
 
 void test_red_black_tree() {
     CHECK(comptime_red_black_tree() == 1);
-    Red_Black_Tree<int> values{};
+    Red_Black_Tree<int> values;
     CHECK(is_empty(values));
     CHECK(is_valid(values));
     CHECK(to_string_view(format<64>("%", values)) == "[]");
     CHECK(hash(values) == hash_range(static_cast<const int *>(nullptr), 0));
 
-    int ascending[64];
-    int shuffled[64];
+    int ascending[64] = {};
+    int shuffled[64] = {};
     for (int item = 0; item < 64; item += 1) {
         ascending[item] = item + 1;
         shuffled[item]  = item + 1;
@@ -92,7 +95,7 @@ void test_red_black_tree() {
         swap(&shuffled[index], &shuffled[swap_index]);
     }
 
-    Binary_Tree<int> unbalanced{};
+    Binary_Tree<int> unbalanced;
     for (int key : shuffled) {
         CHECK(insert(&values, key).inserted);
         CHECK(is_valid(values));
@@ -103,7 +106,7 @@ void test_red_black_tree() {
     CHECK(to_string_view(format<512>("%", values)) == to_string_view(format<512>("%", unbalanced)));
     destroy(&unbalanced);
 
-    Red_Black_Tree<int> forward{};
+    Red_Black_Tree<int> forward;
     for (int key : ascending) {
         CHECK(insert(&forward, key).inserted);
     }
@@ -120,7 +123,7 @@ void test_red_black_tree() {
     CHECK(is_valid(values));
     destroy(&values);
 
-    Red_Black_Tree<int> chain{};
+    Red_Black_Tree<int> chain;
     for (int item = 1; item <= 32; item += 1) {
         CHECK(insert(&chain, item).inserted);
         CHECK(is_valid(chain));
@@ -139,7 +142,7 @@ void test_red_black_tree() {
     }
     destroy(&chain);
 
-    Red_Black_Tree<int> reused{};
+    Red_Black_Tree<int> reused;
     CHECK(insert(&reused, 2).inserted);
     CHECK(insert(&reused, 1).inserted);
     CHECK(insert(&reused, 3).inserted);
@@ -152,7 +155,7 @@ void test_red_black_tree() {
     CHECK(!insert(&reused, *get_value(reused, get_first(reused))).inserted);
     destroy(&reused);
 
-    Red_Black_Tree<int> reversed{};
+    Red_Black_Tree<int> reversed;
     for (int item = 1; item <= 5; item += 1) {
         CHECK(insert(&reversed, item, descending).inserted);
     }
@@ -166,14 +169,14 @@ void test_red_black_tree() {
     CHECK(max(reversed) == 1);
     destroy(&reversed);
 
-    Red_Black_Tree<Pair> pairs{};
+    Red_Black_Tree<Pair> pairs;
     CHECK(insert(&pairs, Pair{.key = 1, .tag = 0}, pair_key_less).inserted);
     const Red_Black_Tree_Insert kept = insert(&pairs, Pair{.key = 1, .tag = 5}, pair_key_less);
     CHECK(!kept.inserted);
     CHECK(pairs.size == 1);
     destroy(&pairs);
 
-    Red_Black_Tree<u8> bytes{};
+    Red_Black_Tree<u8> bytes;
     CHECK(insert(&bytes, u8{2}).inserted);
     CHECK(insert(&bytes, u8{1}).inserted);
     CHECK(insert(&bytes, u8{3}).inserted);
@@ -182,7 +185,7 @@ void test_red_black_tree() {
     CHECK(to_string_view(format<32>("%", bytes)) == "[1, 2, 3]");
     destroy(&bytes);
 
-    Red_Black_Tree<int> fresh{};
+    Red_Black_Tree<int> fresh;
     CHECK(insert(&fresh, 1).inserted);
     CHECK(insert(&fresh, 2).inserted);
     const usize capacity_before_clear = fresh.nodes.capacity;
@@ -194,11 +197,11 @@ void test_red_black_tree() {
     CHECK(is_valid(fresh));
     destroy(&fresh);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Red_Black_Tree<int> from_arena{};
+    Red_Black_Tree<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     CHECK(insert(&from_arena, 2).inserted);
     CHECK(insert(&from_arena, 1).inserted);
@@ -210,7 +213,7 @@ void test_red_black_tree() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Red_Black_Tree<int> temporary{};
+        Red_Black_Tree<int> temporary;
         CHECK(insert(&temporary, 8).inserted);
         CHECK(insert(&temporary, 3).inserted);
         CHECK(*get_value(temporary, get_first(temporary)) == 3);
@@ -218,7 +221,7 @@ void test_red_black_tree() {
     }
     destroy_temporary_storage();
 
-    Red_Black_Tree<int> fitted{};
+    Red_Black_Tree<int> fitted;
     reserve(&fitted, 32);
     const Red_Black_Tree_Insert low  = insert(&fitted, 1);
     const Red_Black_Tree_Insert high = insert(&fitted, 3);

@@ -1,11 +1,13 @@
 #include <nostd/spin_lock.hpp>
 
+#include <nostd/time.hpp>
+
 #include "check.hpp"
 
 using namespace nostd;
 
 void test_spin_lock() {
-    Spin_Lock spin{};
+    Spin_Lock spin;
     CHECK(try_lock(&spin));
     CHECK(!try_lock(&spin));
     CHECK(!try_lock_for(&spin, milliseconds(1)));

@@ -1,9 +1,16 @@
+#include <nostd/stack.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/algorithm.hpp>
+#include <nostd/array.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/slice.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/stack.hpp>
-#include <nostd/string_view.hpp>
 
 #include "check.hpp"
 
@@ -12,7 +19,7 @@ using namespace nostd;
 namespace {
 
 constexpr int comptime_stack() noexcept {
-    Stack<int> values{};
+    Stack<int> values;
     for (int item = 1; item <= 8; item += 1) {
         push(&values, item);
     }
@@ -36,7 +43,7 @@ constexpr int comptime_stack() noexcept {
     shrink_to_fit(&values);
     if (values.items.capacity != values.items.size || get_top(&values) == nullptr || *get_top(&values) != 8) return 0;
 
-    Stack<int> same{};
+    Stack<int> same;
     for (int item = 1; item <= 8; item += 1) {
         push(&same, item);
     }
@@ -57,7 +64,7 @@ constexpr int comptime_stack() noexcept {
 
 void test_stack() {
     CHECK(comptime_stack() == 1);
-    Stack<int> values{};
+    Stack<int> values;
     CHECK(is_empty(values));
     CHECK(get_top(&values) == nullptr);
     CHECK(to_string_view(format<64>("%", values)) == "[]");
@@ -81,7 +88,7 @@ void test_stack() {
     CHECK(hash(values) == hash_range(expected, 8));
     CHECK(to_string_view(format<64>("%", values)) == "[1, 2, 3, 4, 5, 6, 7, 8]");
 
-    Stack<s64> widened{};
+    Stack<s64> widened;
     for (s64 item = 1; item <= 8; item += 1) {
         push(&widened, item);
     }
@@ -90,7 +97,7 @@ void test_stack() {
     CHECK(values != widened);
     destroy(&widened);
 
-    Stack<u8> bytes{};
+    Stack<u8> bytes;
     const u8 raw[] = {1, 2, 3};
     for (u8 byte : raw) {
         push(&bytes, byte);
@@ -106,11 +113,11 @@ void test_stack() {
     CHECK(values.items.data == nullptr);
     CHECK(values.items.size == 0);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Stack<int> from_arena{};
+    Stack<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     push(&from_arena, 11);
     push(&from_arena, *get_top(&from_arena));
@@ -122,7 +129,7 @@ void test_stack() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Stack<int> temporary{};
+        Stack<int> temporary;
         push(&temporary, 8);
         CHECK(*get_top(&temporary) == 8);
         CHECK(temporary.items.capacity == ARRAY_MIN_CAPACITY);
@@ -130,7 +137,7 @@ void test_stack() {
     }
     destroy_temporary_storage();
 
-    Stack<int> reserved{};
+    Stack<int> reserved;
     reserve(&reserved, 4);
     CHECK(reserved.items.capacity >= 4);
     push(&reserved, 1);
@@ -139,7 +146,7 @@ void test_stack() {
     CHECK(reserved.items.capacity == capacity);
     destroy(&reserved);
 
-    Stack<int> fitted{};
+    Stack<int> fitted;
     for (int item = 1; item <= 9; item += 1) {
         push(&fitted, item);
     }
@@ -156,7 +163,7 @@ void test_stack() {
     CHECK(*get_top(&fitted) == 1);
     destroy(&fitted);
 
-    Stack<int> mixed{};
+    Stack<int> mixed;
     push(&mixed, 4);
     push(&mixed, 1);
     push(&mixed, 3);

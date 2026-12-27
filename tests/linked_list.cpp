@@ -1,6 +1,11 @@
+#include <nostd/linked_list.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/array.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
-#include <nostd/linked_list.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/temporary_storage.hpp>
 #include <nostd/string_view.hpp>
@@ -23,7 +28,7 @@ struct Key_Less {
 };
 
 constexpr int comptime_linked_list() noexcept {
-    Linked_List<int> values{};
+    Linked_List<int> values;
     for (int item = 1; item <= 4; item += 1) {
         if (append(&values, item) == 0) return 0;
     }
@@ -37,7 +42,7 @@ constexpr int comptime_linked_list() noexcept {
     shrink_to_fit(&values);
     if (values.nodes.capacity != values.nodes.size || hash(values) != hash_range(expected, 3)) return 0;
 
-    Linked_List<int> same{};
+    Linked_List<int> same;
     if (append(&same, 1) == 0 || append(&same, 2) == 0 || append(&same, 3) == 0) return 0;
     if (!(values == same)) return 0;
     if (append(&same, 9) == 0) return 0;
@@ -61,7 +66,7 @@ constexpr int comptime_linked_list() noexcept {
     if (empty_first.popped || empty_last.popped || values.size != 0) return 0;
     if (!is_sorted(values)) return 0;
 
-    Linked_List<int> mixed{};
+    Linked_List<int> mixed;
     if (append(&mixed, 3) == 0 || append(&mixed, 1) == 0 || append(&mixed, 2) == 0) return 0;
     if (min(mixed) != 1 || max(mixed) != 3 || is_sorted(mixed)) return 0;
     const u32 mixed_first = get_first(mixed);
@@ -78,7 +83,7 @@ constexpr int comptime_linked_list() noexcept {
 
 void test_linked_list() {
     CHECK(comptime_linked_list() == 1);
-    Linked_List<int> values{};
+    Linked_List<int> values;
     CHECK(is_empty(values));
     const Linked_List_Pop_Result<int> empty_pop = try_pop_first(&values);
     CHECK(!empty_pop.popped && values.size == 0);
@@ -139,7 +144,7 @@ void test_linked_list() {
     CHECK(reused == removed);
     CHECK(*get_value(&values, reused) == 4);
 
-    Linked_List<s64> widened{};
+    Linked_List<s64> widened;
     for (const int item : expected) {
         if (item == 4) continue;
         CHECK(append(&widened, static_cast<s64>(item)) != 0);
@@ -155,7 +160,7 @@ void test_linked_list() {
     *get_value(&values, get_first(values)) = 70;
     CHECK(*get_value(values, get_first(values)) == 70);
 
-    Linked_List<u8> bytes{};
+    Linked_List<u8> bytes;
     CHECK(append(&bytes, u8{1}) != 0);
     CHECK(append(&bytes, u8{2}) != 0);
     CHECK(append(&bytes, u8{3}) != 0);
@@ -174,7 +179,7 @@ void test_linked_list() {
     destroy(&values);
     CHECK(values.nodes.data == nullptr);
 
-    Linked_List<int> fitted{};
+    Linked_List<int> fitted;
     reserve(&fitted, 32);
     const u32 kept = append(&fitted, 1);
     const u32 next = append(&fitted, 2);
@@ -189,7 +194,7 @@ void test_linked_list() {
     CHECK(*get_value(&fitted, next) == 2);
     destroy(&fitted);
 
-    Linked_List<int> reserved{};
+    Linked_List<int> reserved;
     reserve(&reserved, 32);
     CHECK(reserved.nodes.capacity > 0);
     shrink_to_fit(&reserved);
@@ -199,11 +204,11 @@ void test_linked_list() {
     CHECK(pop_first(&reserved) == 5);
     destroy(&reserved);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Linked_List<int> from_arena{};
+    Linked_List<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     CHECK(append(&from_arena, 11) != 0);
     CHECK(prepend(&from_arena, *get_value(from_arena, get_first(from_arena))) != 0);
@@ -215,14 +220,14 @@ void test_linked_list() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Linked_List<int> temporary{};
+        Linked_List<int> temporary;
         CHECK(append(&temporary, 8) != 0);
         CHECK(*get_value(temporary, get_first(temporary)) == 8);
         destroy(&temporary);
     }
     destroy_temporary_storage();
 
-    Linked_List<int> mixed{};
+    Linked_List<int> mixed;
     CHECK(append(&mixed, 4) != 0);
     CHECK(append(&mixed, 1) != 0);
     CHECK(append(&mixed, 3) != 0);
@@ -245,7 +250,7 @@ void test_linked_list() {
     CHECK(*get_value(mixed, mixed_first) == 4);
     destroy(&mixed);
 
-    Linked_List<Tagged> tagged{};
+    Linked_List<Tagged> tagged;
     const u32 tagged_first  = append(&tagged, {.key = 1, .tag = 2});
     const u32 tagged_second = append(&tagged, {.key = 1, .tag = 1});
     const u32 tagged_third  = append(&tagged, {.key = 0, .tag = 3});

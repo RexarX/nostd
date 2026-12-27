@@ -1,7 +1,7 @@
-#include <nostd/mem/temporary_storage.hpp>
 #include <nostd/native.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/time.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 #include "check.hpp"
 
@@ -23,7 +23,7 @@ void test_windows() {
     CHECK(short_path.data[0] == 'a');
     CHECK(short_path.data[1] == 0);
 
-    char letters[windows::LONG_PATH];
+    char letters[windows::LONG_PATH] = {};
     for (usize index = 0; index < windows::LONG_PATH; index += 1) {
         letters[index] = 'a';
     }

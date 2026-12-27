@@ -3,13 +3,13 @@
 #include <nostd/array.hpp>
 #include <nostd/format.hpp>
 #include <nostd/io.hpp>
-#include <nostd/mem/common.hpp>
-#include <nostd/mem/temporary_storage.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/common.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 namespace nostd {
 
@@ -121,7 +121,7 @@ inline Format_Error print_formatted(
         return print_formatted_storage(stream, allocator, nullptr, 0, fmt, args...);
     }
 
-    char stack[PRINT_BUFFER_CAPACITY];
+    char stack[PRINT_BUFFER_CAPACITY] = {};
     return print_formatted_storage(stream, Allocator{}, stack, PRINT_BUFFER_CAPACITY, fmt, args...);
 }
 

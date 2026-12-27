@@ -8,7 +8,7 @@
 using namespace nostd;
 
 void test_offset() {
-    Offset offset{};
+    Offset offset;
     init(&offset, 4096, 128);
     CHECK(is_empty(offset));
     CHECK(get_size(offset) == 4096);
@@ -62,7 +62,7 @@ void test_offset() {
     CHECK(get_free_bytes(offset) == 4096);
     destroy(&offset);
 
-    Offset packed{};
+    Offset packed;
     init(&packed, 192, 32);
     Offset_Allocation left   = allocate(&packed, 64);
     Offset_Allocation middle = allocate(&packed, 64);

@@ -107,7 +107,7 @@ usize write(Standard_Stream stream, String_View text) noexcept {
         return write_handle(handle, text.data, text.size);
     }
 
-    wchar chunk[512];
+    wchar chunk[512] = {};
     usize chunk_size = 0;
     usize flushed    = 0;
     usize cursor     = 0;
@@ -115,7 +115,7 @@ usize write(Standard_Stream stream, String_View text) noexcept {
         const Decoded decoded = decode_utf8(Slice<const char>{text.data + cursor, text.size - cursor});
         if (decoded.size == 0) break;
 
-        char16 units[2];
+        char16 units[2] = {};
         const usize count = encode_utf16(decoded.code_point, Slice<char16>{units, 2});
         if (count == 0) {
             cursor += decoded.size;

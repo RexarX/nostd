@@ -1,15 +1,16 @@
+#include <nostd/format.hpp>
+
 #include <nostd/array.hpp>
-#include <nostd/mem/aligned_alloc.hpp>
-#include <nostd/mem/temporary_storage.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
-
 #include <nostd/assert.hpp>
 #include <nostd/bit.hpp>
 #include <nostd/floats.hpp>
-#include <nostd/format.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/allocator.hpp>
+#include <nostd/mem/aligned_alloc.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,7 +165,7 @@ bool check_fixed(f64 value, int precision) noexcept {
     char expected[192] = {};
     const int size     = snprintf(expected, sizeof(expected), "%.*f", precision, value);
     if (size < 0 || size >= static_cast<int>(sizeof(expected))) return false;
-    Float_Spec spec{};
+    Float_Spec spec;
     spec.notation   = Float_Notation::FIXED;
     spec.precision  = static_cast<u8>(precision);
     spec.keep_zeros = true;
@@ -177,7 +178,7 @@ bool check_scientific(f64 value, int precision) noexcept {
     const int size     = snprintf(expected, sizeof(expected), "%.*e", precision, value);
     if (size < 0 || size >= static_cast<int>(sizeof(expected))) return false;
 
-    Float_Spec spec{};
+    Float_Spec spec;
     spec.notation   = Float_Notation::SCIENTIFIC;
     spec.precision  = static_cast<u8>(precision);
     spec.keep_zeros = true;
@@ -324,7 +325,7 @@ void test_format() {
     CHECK(begins_with(hex, String_View{"0x"}));
     CHECK(ends_with(hex, String_View{"ab"}));
 
-    Integer_Spec hex_spec{};
+    Integer_Spec hex_spec;
     hex_spec.base       = Int_Base::HEX;
     hex_spec.min_digits = 4;
     hex_spec.prefix     = true;
@@ -334,11 +335,11 @@ void test_format() {
     CHECK(to_string_view(format("%", as_hex(u32{255}, 4))) == "00ff");
     CHECK(to_string_view(format("%", as_bin(u32{5}))) == "101");
 
-    Integer_Spec show_plus{};
+    Integer_Spec show_plus;
     show_plus.plus = true;
     CHECK(to_string_view(format("%", as_integer(4, show_plus))) == "+4");
 
-    Float_Spec fixed{};
+    Float_Spec fixed;
     fixed.notation  = Float_Notation::FIXED;
     fixed.precision = 2;
     CHECK(to_string_view(format("%", as_float(3.14159, fixed))) == "3.14");
@@ -385,7 +386,7 @@ void test_format() {
     constexpr char accent[] = {'\xC3', '\xA9', 0};
     CHECK(to_string_view(format("%", String_View{accent})) == String_View{accent});
 
-    Static_Array<int, 4> numbers{};
+    Array<int, 4> numbers;
     CHECK(to_string_view(format("%", numbers)) == "[]");
     append(&numbers, 1);
     append(&numbers, 2);
@@ -395,7 +396,7 @@ void test_format() {
     CHECK(to_string_view(format("%", Slice<const int>{})) == "[]");
     CHECK(to_string_view(format("%", create_slice(slice_values, 2))) == "[1, 2]");
 
-    Static_String<8> fixed_text{};
+    Static_String<8> fixed_text;
     append(&fixed_text, "hi");
     CHECK(to_string_view(format("%", fixed_text)) == "hi");
 
@@ -403,7 +404,7 @@ void test_format() {
     CHECK(to_string_view(format("%", owned)) == "yo");
     destroy(&owned);
 
-    Array<int> heap{};
+    Array<int> heap;
     append(&heap, 7);
     CHECK(to_string_view(format("%", heap)) == "[7]");
     destroy(&heap);
@@ -440,20 +441,20 @@ void test_format() {
 
     constexpr usize extra  = 40;
     constexpr usize length = FORMAT_TEXT_CAPACITY + extra;
-    char long_text[length + 1];
+    char long_text[length + 1] = {};
     for (usize index = 0; index < length; index += 1) {
         long_text[index] = 'a';
     }
     long_text[length] = '\0';
 
-    char exact[FORMAT_TEXT_CAPACITY];
+    char exact[FORMAT_TEXT_CAPACITY] = {};
     for (usize index = 0; index < FORMAT_TEXT_CAPACITY - 1; index += 1) {
         exact[index] = 'b';
     }
     exact[FORMAT_TEXT_CAPACITY - 1] = '\0';
 
     {
-        Allocator failing{};
+        Allocator failing;
         failing.proc = failing_format_proc;
         NOSTD_PUSH_ALLOCATOR(failing);
         auto failed = format("%", long_text);
@@ -473,8 +474,8 @@ void test_format() {
     }
     destroy_temporary_storage();
 
-    Format_Count count{};
-    Allocator counting{};
+    Format_Count count;
+    Allocator counting;
     counting.proc = counting_format_proc;
     counting.data = &count;
     {
@@ -540,7 +541,7 @@ void test_format() {
     }
     destroy_temporary_storage();
 
-    Arena_Options tiny{};
+    Arena_Options tiny;
     tiny.initial_capacity = FORMAT_TEMPORARY_CAPACITY / 2;
     tiny.max_capacity     = FORMAT_TEMPORARY_CAPACITY / 2;
     tiny.growth           = Arena_Growth::FIXED;

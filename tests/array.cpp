@@ -1,4 +1,13 @@
 #include <nostd/array.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/algorithm.hpp>
+#include <nostd/format.hpp>
+#include <nostd/hash.hpp>
+#include <nostd/slice.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/bump.hpp>
 #include <nostd/mem/temporary_storage.hpp>
@@ -8,6 +17,35 @@
 using namespace nostd;
 
 namespace {
+
+template <typename T>
+concept Can_Reserve = requires(T *array) { reserve(array, 1); };
+
+static_assert(Can_Reserve<Array<int>> && !Can_Reserve<Array<int, 4>>);
+
+template <usize N>
+void check_array_order() {
+    Array<int, N> values;
+    CHECK(is_sorted(values));
+    CHECK(to_string_view(format<8>("%", values)) == "[]");
+    CHECK(hash(values) == hash_range(static_cast<const int *>(nullptr), 0));
+
+    constexpr int input[] = {4, 1, 3, 2};
+    append(&values, create_slice(input, 4));
+    CHECK(!is_sorted(values));
+    CHECK(hash(values) == hash_range(input, 4));
+    sort(&values);
+    CHECK(is_sorted(values));
+    CHECK(to_string_view(format<32>("%", values)) == "[1, 2, 3, 4]");
+
+    constexpr auto even_first = [](int left, int right) { return left % 2 < right % 2; };
+    stable_sort(&values, even_first);
+    CHECK(is_sorted(values, even_first));
+    constexpr int grouped[] = {2, 4, 1, 3};
+    CHECK(to_slice(&values) == create_slice(grouped, 4));
+    CHECK(hash(values) == hash_range(grouped, 4));
+    if constexpr (N == 0) destroy(&values);
+}
 
 int sum_ints(Slice<int> values) {
     int sum = 0;
@@ -25,8 +63,8 @@ int sum_const_ints(Slice<const int> values) {
     return sum;
 }
 
-constexpr int comptime_static_array() noexcept {
-    Static_Array<int, 4> fixed{};
+consteval int comptime_fixed_array() noexcept {
+    Array<int, 4> fixed;
     if (!try_append(&fixed, 1) || !try_append(&fixed, 2)) return 0;
     insert(&fixed, 0, fixed[1]);
     if (fixed[0] != 2 || fixed[1] != 1 || fixed[2] != 2) return 0;
@@ -44,7 +82,7 @@ constexpr int comptime_static_array() noexcept {
 }
 
 constexpr int comptime_array() noexcept {
-    Array<int> values{};
+    Array<int> values;
     for (int item = 1; item <= 8; item += 1) {
         append(&values, item);
     }
@@ -78,14 +116,17 @@ constexpr int comptime_array() noexcept {
     shrink_to_fit(&values);
     if (values.data != nullptr || values.capacity != 0) return 0;
     destroy(&values);
-    return comptime_static_array();
+    return comptime_fixed_array();
 }
 
 } // namespace
 
 void test_array() {
     CHECK(comptime_array() == 1);
-    Array<int> values{};
+    check_array_order<0>();
+    check_array_order<6>();
+
+    Array<int> values;
     append(&values, 1);
     CHECK(values.size == 1);
     CHECK(values.capacity == ARRAY_MIN_CAPACITY);
@@ -118,11 +159,11 @@ void test_array() {
 
     remove_ordered(&values, 0);
     CHECK(values[0] == 1);
-    const int last = values[values.size - 1];
+    const int last = values[values.size - 1] = {};
     remove_unordered(&values, 0);
     CHECK(values[0] == last);
 
-    const int expected_pop = values[values.size - 1];
+    const int expected_pop = values[values.size - 1] = {};
     CHECK(pop(&values) == expected_pop);
 
     clear(&values);
@@ -175,11 +216,11 @@ void test_array() {
     CHECK(copied[0] == 3 && copied[2] == 5);
     destroy(&copied);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Array<int> from_arena{};
+    Array<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     append(&from_arena, 11);
     append(&from_arena, from_arena[0]);
@@ -188,13 +229,13 @@ void test_array() {
     destroy(&from_arena);
     destroy(&arena);
 
-    Arena fixed{};
-    Arena_Options fixed_options{};
+    Arena fixed;
+    Arena_Options fixed_options;
     fixed_options.initial_capacity = 64;
     fixed_options.max_capacity     = 64;
     fixed_options.growth           = Arena_Growth::FIXED;
     init(&fixed, fixed_options);
-    Array<int> tight{};
+    Array<int> tight;
     init_with_allocator(&tight, to_allocator(&fixed));
     CHECK(try_reserve(&tight, 2));
     CHECK(tight.capacity == 2);
@@ -206,7 +247,7 @@ void test_array() {
     destroy(&tight);
     destroy(&fixed);
 
-    Array<int> fitted{};
+    Array<int> fitted;
     for (int item = 1; item <= 9; item += 1) {
         append(&fitted, item);
     }
@@ -230,11 +271,11 @@ void test_array() {
     CHECK(fitted[0] == 4);
     destroy(&fitted);
 
-    Arena fit_arena{};
-    Arena_Options fit_options{};
+    Arena fit_arena;
+    Arena_Options fit_options;
     fit_options.initial_capacity = 4096;
     init(&fit_arena, fit_options);
-    Array<int> tail{};
+    Array<int> tail;
     init_with_allocator(&tail, to_allocator(&fit_arena));
     reserve(&tail, 32);
     for (int item = 0; item < 4; item += 1) {
@@ -260,10 +301,10 @@ void test_array() {
     CHECK(get_used_bytes(append_bump) == repeated.capacity * sizeof(int));
     destroy(&repeated);
 
-    alignas(int) u8 blocked_storage[sizeof(int) * 5];
-    Bump blocked_bump{};
+    alignas(int) u8 blocked_storage[sizeof(int) * 5] = {};
+    Bump blocked_bump;
     init(&blocked_bump, blocked_storage, sizeof(blocked_storage));
-    Array<int> blocked{};
+    Array<int> blocked;
     init_with_allocator(&blocked, to_allocator(&blocked_bump));
     CHECK(try_reserve(&blocked, 4));
     for (int item = 1; item <= 4; item += 1) {
@@ -282,7 +323,7 @@ void test_array() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Array<int> temporary{};
+        Array<int> temporary;
         append(&temporary, 8);
         CHECK(temporary[0] == 8);
         CHECK(temporary.capacity == ARRAY_MIN_CAPACITY);
@@ -290,7 +331,7 @@ void test_array() {
     }
     destroy_temporary_storage();
 
-    Static_Array<int, 2> fixed_values{};
+    Array<int, 2> fixed_values;
     CHECK(is_empty(fixed_values));
     CHECK(!is_full(fixed_values));
     CHECK(get_capacity(fixed_values) == 2);
@@ -302,7 +343,7 @@ void test_array() {
     CHECK(fixed_values[0] == 1 && fixed_values[1] == 2);
     CHECK(sum_ints(fixed_values) == 3);
     CHECK(sum_const_ints(fixed_values) == 3);
-    const Static_Array<int, 2> &frozen_fixed = fixed_values;
+    const Array<int, 2> &frozen_fixed = fixed_values;
     CHECK(sum_const_ints(frozen_fixed) == 3);
     Slice<const int> fixed_view = frozen_fixed;
     CHECK(fixed_view.size == 2 && fixed_view[1] == 2);
@@ -325,9 +366,31 @@ void test_array() {
     CHECK(min(fixed_values) == 6);
     CHECK(max(fixed_values) == 7);
     CHECK(count(fixed_values, 6) == 1);
-    Static_Array<int, 4> wider{};
+    Array<int, 4> wider;
     CHECK(try_append(&wider, 6));
     CHECK(try_append(&wider, 7));
     CHECK(fixed_values == wider);
     CHECK(!try_append(&fixed_values, create_slice(extra, 1)));
+
+    Array<int, 0> dynamic;
+    CHECK(!try_append(&dynamic, 6));
+    CHECK(!try_append(&dynamic, to_slice(frozen_fixed)));
+    CHECK(try_append(&dynamic, Slice<int>{}));
+    CHECK(dynamic.data == nullptr && dynamic.size == 0 && dynamic.capacity == 0);
+    CHECK(!is_valid(dynamic.allocator));
+
+    reserve(&dynamic, 2);
+    int *storage = dynamic.data;
+    CHECK(try_append(&dynamic, 6));
+    CHECK(!try_append(&dynamic, to_slice(frozen_fixed)));
+    CHECK(dynamic.size == 1 && dynamic[0] == 6);
+    CHECK(try_append(&dynamic, create_slice(extra + 1, 1)));
+    CHECK(!try_append(&dynamic, 8));
+    CHECK(dynamic.data == storage && get_capacity(dynamic) == 2);
+    CHECK(dynamic == fixed_values && wider == dynamic);
+    clear(&wider);
+    append(&wider, to_slice(frozen_fixed));
+    *append_uninitialized(&wider, 1) = 8;
+    CHECK(wider != dynamic && wider[2] == 8);
+    destroy(&dynamic);
 }

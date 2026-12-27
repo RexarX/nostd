@@ -697,7 +697,7 @@ template <Is_Character C>
 
     Basic_String_View<C> cursor = *line;
     detail::trim_spaces(&cursor);
-    Parse_Token<C> token{};
+    Parse_Token<C> token;
     if (is_empty(cursor)) return token;
 
     const bool delimited = !is_empty(delimiters) && contains(delimiters, cursor.data[0]);

@@ -9,8 +9,8 @@
 using namespace nostd;
 
 void test_arena() {
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 128;
     options.max_capacity     = 64 * 1024;
     options.growth           = Arena_Growth::GEOMETRIC;
@@ -65,7 +65,7 @@ void test_arena() {
     CHECK(get_used_bytes(arena) == kept_used);
     destroy(&arena);
 
-    Arena growing{};
+    Arena growing;
     Arena_Options growing_options = options;
     growing_options.initial_capacity = 128;
     init(&growing, growing_options);
@@ -77,8 +77,8 @@ void test_arena() {
     CHECK(get_used_bytes(growing) == 0);
     destroy(&growing);
 
-    Arena fixed{};
-    Arena_Options fixed_options{};
+    Arena fixed;
+    Arena_Options fixed_options;
     fixed_options.initial_capacity = 64;
     fixed_options.max_capacity     = 64;
     fixed_options.growth           = Arena_Growth::FIXED;
@@ -87,10 +87,10 @@ void test_arena() {
     CHECK(allocate(&fixed, 1) == nullptr);
     destroy(&fixed);
 
-    Arena outer{};
+    Arena outer;
     init(&outer, options);
-    Arena inner{};
-    Arena_Options inner_options{};
+    Arena inner;
+    Arena_Options inner_options;
     inner_options.initial_capacity = 64;
     inner_options.max_capacity     = 64;
     inner_options.growth           = Arena_Growth::FIXED;

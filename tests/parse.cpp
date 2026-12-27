@@ -1,7 +1,9 @@
+#include <nostd/parse.hpp>
+
+#include <nostd/types.hpp>
 #include <nostd/bit.hpp>
 #include <nostd/format.hpp>
 #include <nostd/meta.hpp>
-#include <nostd/parse.hpp>
 #include <nostd/random.hpp>
 #include <nostd/string.hpp>
 
@@ -150,7 +152,7 @@ void test_parse() {
         check_round_trip32(get_random_f32(&state) * 1000.0f);
     }
 
-    char long_digits[820];
+    char long_digits[820] = {};
     long_digits[0] = '1';
     for (u32 index = 1; index < 810; index += 1) {
         long_digits[index] = '0';

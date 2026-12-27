@@ -1,5 +1,7 @@
 #include <nostd/meta.hpp>
 
+#include <nostd/types.hpp>
+
 #include "check.hpp"
 
 using namespace nostd;

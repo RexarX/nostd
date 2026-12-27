@@ -31,8 +31,8 @@ bool code_points_match(
 }
 
 bool utf8_iteration_matches(const char *data, usize size) noexcept {
-    u32 forward[ITERATION_LIMIT];
-    u32 backward[ITERATION_LIMIT];
+    u32 forward[ITERATION_LIMIT] = {};
+    u32 backward[ITERATION_LIMIT] = {};
     usize forward_count = 0;
     usize cursor        = 0;
     while (cursor < size) {
@@ -56,8 +56,8 @@ bool utf8_iteration_matches(const char *data, usize size) noexcept {
 }
 
 bool utf16_iteration_matches(const char16 *data, usize size) noexcept {
-    u32 forward[ITERATION_LIMIT];
-    u32 backward[ITERATION_LIMIT];
+    u32 forward[ITERATION_LIMIT] = {};
+    u32 backward[ITERATION_LIMIT] = {};
     usize forward_count = 0;
     usize cursor        = 0;
     while (cursor < size) {
@@ -123,8 +123,8 @@ bool every_short_utf8_iteration_matches() noexcept {
 }
 
 bool scalars_round_trip() noexcept {
-    char utf8[4];
-    char16 utf16[2];
+    char utf8[4] = {};
+    char16 utf16[2] = {};
     for (u32 code_point = 0; code_point <= UNICODE_MAX; code_point += 1) {
         if (!is_unicode_scalar(code_point)) {
             if (try_encode_utf8(code_point, bytes(utf8, 4)) != 0 || try_encode_utf16(code_point, bytes(utf16, 2)) != 0) {
@@ -266,7 +266,7 @@ void test_unicode() {
     const Decoded four     = decode_utf8(bytes(emoji, 4));
     CHECK(four.code_point == 0x1F600u && four.size == 4);
 
-    char encoded[4];
+    char encoded[4] = {};
     CHECK(encode_utf8(0x1F600u, bytes(encoded, 4)) == 4);
     CHECK(decode_utf8(bytes(encoded, 4)).code_point == 0x1F600u);
 
@@ -341,7 +341,7 @@ void test_unicode() {
     const Decoded acute_unit = previous_code_point(bytes(acute_stray, 2));
     CHECK(acute_unit.code_point == 0x00E9u && acute_unit.size == 2);
 
-    char continuations[32];
+    char continuations[32] = {};
     for (usize index = 0; index < 32; index += 1) {
         continuations[index] = static_cast<char>(0x80);
     }
@@ -374,7 +374,7 @@ void test_unicode() {
     CHECK(utf8_iteration_matches(short_emoji, 3));
     CHECK(utf8_iteration_matches(max_scalar, 4));
 
-    char16 wide[2];
+    char16 wide[2] = {};
     CHECK(encode_utf16(0x1F600u, bytes(wide, 2)) == 2);
     const Decoded decoded = decode_utf16(bytes(wide, 2));
     CHECK(decoded.code_point == 0x1F600u && decoded.size == 2);

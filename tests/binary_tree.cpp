@@ -1,6 +1,9 @@
 #include <nostd/binary_tree.hpp>
+
+#include <nostd/types.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/temporary_storage.hpp>
 #include <nostd/string_view.hpp>
@@ -25,7 +28,7 @@ struct Pair {
 }
 
 constexpr int comptime_binary_tree() noexcept {
-    Binary_Tree<int> values{};
+    Binary_Tree<int> values;
     for (int item = 1; item <= 7; item += 1) {
         const Binary_Tree_Insert result = insert(&values, item);
         if (!result.inserted || !is_valid(values)) return 0;
@@ -50,7 +53,7 @@ constexpr int comptime_binary_tree() noexcept {
     if (values.nodes.capacity != values.nodes.size || !is_valid(values)) return 0;
     if (hash(values) != hash_range(expected, 6)) return 0;
 
-    Binary_Tree<int> same{};
+    Binary_Tree<int> same;
     for (int item : expected) {
         if (!insert(&same, item).inserted) return 0;
     }
@@ -104,13 +107,13 @@ void insert_keys(Binary_Tree<int> *tree, const int *keys, usize count) {
 
 void test_binary_tree() {
     CHECK(comptime_binary_tree() == 1);
-    Binary_Tree<int> values{};
+    Binary_Tree<int> values;
     CHECK(is_empty(values));
     CHECK(is_valid(values));
     CHECK(to_string_view(format<64>("%", values)) == "[]");
     CHECK(hash(values) == hash_range(static_cast<const int *>(nullptr), 0));
 
-    int ascending[24];
+    int ascending[24] = {};
     for (int item = 0; item < 24; item += 1) {
         ascending[item] = item + 1;
     }
@@ -127,7 +130,7 @@ void test_binary_tree() {
     CHECK(is_empty(values));
     destroy(&values);
 
-    Binary_Tree<int> descending_keys{};
+    Binary_Tree<int> descending_keys;
     for (int item = 24; item >= 1; item -= 1) {
         CHECK(insert(&descending_keys, item).inserted);
         CHECK(is_valid(descending_keys));
@@ -135,8 +138,8 @@ void test_binary_tree() {
     check_order(descending_keys, ascending, 24);
     destroy(&descending_keys);
 
-    int ordered[64];
-    int shuffled[64];
+    int ordered[64] = {};
+    int shuffled[64] = {};
     for (int item = 0; item < 64; item += 1) {
         ordered[item]  = item + 1;
         shuffled[item] = item + 1;
@@ -148,8 +151,8 @@ void test_binary_tree() {
         swap(&shuffled[index], &shuffled[swap_index]);
     }
 
-    Binary_Tree<int> mixed{};
-    Binary_Tree<s64> widened{};
+    Binary_Tree<int> mixed;
+    Binary_Tree<s64> widened;
     insert_keys(&mixed, shuffled, 64);
     for (int key : shuffled) {
         CHECK(insert(&widened, static_cast<s64>(key)).inserted);
@@ -173,7 +176,7 @@ void test_binary_tree() {
     destroy(&mixed);
     destroy(&widened);
 
-    Binary_Tree<int> reversed{};
+    Binary_Tree<int> reversed;
     for (int item = 1; item <= 5; item += 1) {
         CHECK(insert(&reversed, item, descending).inserted);
     }
@@ -188,7 +191,7 @@ void test_binary_tree() {
     CHECK(max(reversed) == 1);
     destroy(&reversed);
 
-    Binary_Tree<Pair> pairs{};
+    Binary_Tree<Pair> pairs;
     CHECK(insert(&pairs, {.key = 1, .tag = 0}, pair_key_less).inserted);
     const Binary_Tree_Insert kept = insert(&pairs, {.key = 1, .tag = 5}, pair_key_less);
     CHECK(!kept.inserted);
@@ -196,7 +199,7 @@ void test_binary_tree() {
     CHECK(get_value(pairs, kept.node)->tag == 0);
     destroy(&pairs);
 
-    Binary_Tree<u8> bytes{};
+    Binary_Tree<u8> bytes;
     CHECK(insert(&bytes, u8{2}).inserted);
     CHECK(insert(&bytes, u8{1}).inserted);
     CHECK(insert(&bytes, u8{3}).inserted);
@@ -204,7 +207,7 @@ void test_binary_tree() {
     CHECK(hash(bytes) == hash_range(raw, 3));
     destroy(&bytes);
 
-    Binary_Tree<int> fresh{};
+    Binary_Tree<int> fresh;
     CHECK(insert(&fresh, 1).inserted);
     CHECK(insert(&fresh, 2).inserted);
     const usize capacity_before_clear = fresh.nodes.capacity;
@@ -216,11 +219,11 @@ void test_binary_tree() {
     CHECK(is_valid(fresh));
     destroy(&fresh);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Binary_Tree<int> from_arena{};
+    Binary_Tree<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     CHECK(insert(&from_arena, 2).inserted);
     CHECK(insert(&from_arena, 1).inserted);
@@ -232,7 +235,7 @@ void test_binary_tree() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Binary_Tree<int> temporary{};
+        Binary_Tree<int> temporary;
         CHECK(insert(&temporary, 8).inserted);
         CHECK(insert(&temporary, 3).inserted);
         CHECK(*get_value(temporary, get_first(temporary)) == 3);
@@ -240,7 +243,7 @@ void test_binary_tree() {
     }
     destroy_temporary_storage();
 
-    Binary_Tree<int> fitted{};
+    Binary_Tree<int> fitted;
     reserve(&fitted, 32);
     const Binary_Tree_Insert low  = insert(&fitted, 1);
     const Binary_Tree_Insert high = insert(&fitted, 3);

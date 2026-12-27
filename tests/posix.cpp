@@ -23,7 +23,7 @@ void test_posix() {
     CHECK(native::to_stored_handle(4) == 5);
     CHECK(native::to_file_handle(5) == 4);
 
-    struct stat status{};
+    struct stat status = {};
 #if NOSTD_OS_LINUX
     status.st_mtim.tv_sec  = 1500000000;
     status.st_mtim.tv_nsec = 250;

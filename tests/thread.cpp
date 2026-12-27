@@ -1,8 +1,8 @@
 #include <nostd/thread.hpp>
 
-#include <nostd/mem/temporary_storage.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/sync.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 #include "check.hpp"
 

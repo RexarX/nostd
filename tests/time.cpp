@@ -1,5 +1,6 @@
 #include <nostd/time.hpp>
 
+#include <nostd/types.hpp>
 #include <nostd/format.hpp>
 
 #include "check.hpp"
@@ -61,7 +62,7 @@ constexpr bool time_values_work() noexcept {
     if ((earlier + seconds(1)).nanoseconds != 1000000040) return false;
     if (!(later > earlier) || earlier == later) return false;
 
-    const System_Time epoch{};
+    const System_Time epoch;
     const Calendar_Time epoch_date = to_utc_calendar(epoch);
     if (epoch_date.year != 1970 || epoch_date.month != 1 || epoch_date.day != 1) return false;
     if (epoch_date.hour != 0 || epoch_date.minute != 0 || epoch_date.second != 0) return false;
@@ -84,7 +85,7 @@ constexpr bool time_values_work() noexcept {
     if (billion_date.hour != 1 || billion_date.minute != 46 || billion_date.second != 40) return false;
     if (from_utc_calendar(billion_date).nanoseconds != billion.nanoseconds) return false;
 
-    Calendar_Time leap{};
+    Calendar_Time leap;
     leap.year  = 2000;
     leap.month = 2;
     leap.day   = 29;
@@ -93,11 +94,11 @@ constexpr bool time_values_work() noexcept {
     const Calendar_Time leap_back = to_utc_calendar(leap_time);
     if (leap_back.year != 2000 || leap_back.month != 2 || leap_back.day != 29 || leap_back.hour != 12) return false;
 
-    Calendar_Time not_leap{};
+    Calendar_Time not_leap;
     not_leap.year  = 1900;
     not_leap.month = 2;
     not_leap.day   = 29;
-    System_Time rejected{};
+    System_Time rejected;
     if (try_from_utc_calendar(not_leap, &rejected)) return false;
 
     if (!formatted_as(format("%", seconds(2)), "2s")) return false;
@@ -109,7 +110,7 @@ constexpr bool time_values_work() noexcept {
     if (!formatted_as(format("%", Monotonic_Time{20}), "20ns")) return false;
     if (!formatted_as(format("%", epoch), "1970-01-01T00:00:00.000000000Z")) return false;
 
-    Calendar_Time local{};
+    Calendar_Time local;
     local.year       = 2020;
     local.month      = 1;
     local.day        = 2;
@@ -134,7 +135,7 @@ static_assert(time_values_work());
 void test_time() {
     CHECK(time_values_work());
 
-    Calendar_Time recent{};
+    Calendar_Time recent;
     recent.year  = 2020;
     recent.month = 1;
     recent.day   = 1;
@@ -144,7 +145,7 @@ void test_time() {
     const Monotonic_Time second = now_monotonic();
     CHECK(second >= first);
 
-    Timer timer{};
+    Timer timer;
     CHECK(get_start(timer) == Monotonic_Time{});
     CHECK(get_time(timer) == Duration{});
     const Monotonic_Time before_start = now_monotonic();
@@ -164,14 +165,14 @@ void test_time() {
     start(&timer);
     CHECK(get_start(timer) >= after_start);
 
-    Calendar_Time local{};
+    Calendar_Time local;
     const System_Time sample = now_system();
     CHECK(try_local_calendar(sample, &local));
     CHECK(local.zone == Time_Zone::LOCAL);
     CHECK(local.month >= 1 && local.month <= 12);
     CHECK(local.day >= 1 && local.day <= 31);
 
-    System_Time restored{};
+    System_Time restored;
     CHECK(try_from_local_calendar(local, &restored));
     const Duration drift = sample - restored;
     const s64 gap        = drift.nanoseconds < 0 ? -drift.nanoseconds : drift.nanoseconds;

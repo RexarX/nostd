@@ -1,6 +1,11 @@
+#include <nostd/print.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/array.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/aligned_alloc.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/print.hpp>
 
 #include "check.hpp"
 
@@ -41,7 +46,7 @@ void test_print() {
     println(owned);
     destroy(&owned);
 
-    Static_Array<int, 2> numbers;
+    Array<int, 2> numbers;
     append(&numbers, 1);
     append(&numbers, 2);
     println(numbers);
@@ -54,7 +59,7 @@ void test_print() {
     CHECK(!has_temporary_storage());
 
     constexpr usize length = PRINT_BUFFER_CAPACITY + 32;
-    char long_text[length + 1];
+    char long_text[length + 1] = {};
     for (usize index = 0; index < length; index += 1) {
         long_text[index] = 'b';
     }

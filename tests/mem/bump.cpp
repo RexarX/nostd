@@ -9,8 +9,8 @@
 using namespace nostd;
 
 void test_bump() {
-    alignas(32) u8 storage[128];
-    Bump bump{};
+    alignas(32) u8 storage[128] = {};
+    Bump bump;
     init(&bump, storage, sizeof(storage));
 
     void *aligned = allocate(&bump, 16, 32);

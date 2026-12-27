@@ -1,5 +1,6 @@
-#include <nostd/format.hpp>
 #include <nostd/stack_trace.hpp>
+
+#include <nostd/format.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 
@@ -34,7 +35,7 @@ void test_stack_trace() {
     const char *formatted_data = formatted.allocated != nullptr ? formatted.allocated : formatted.data;
     CHECK(create_string_view(formatted_data, formatted.size) == to_string_view(text));
 
-    Stack_Trace empty{};
+    Stack_Trace empty;
     String blank = to_string(empty);
     defer { destroy(&blank); };
     CHECK(blank == "(empty stack)\n");

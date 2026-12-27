@@ -1,5 +1,7 @@
 #include <nostd/random.hpp>
 
+#include <nostd/types.hpp>
+
 #include "check.hpp"
 
 using namespace nostd;

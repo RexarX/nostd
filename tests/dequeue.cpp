@@ -1,10 +1,16 @@
+#include <nostd/dequeue.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/algorithm.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/slice.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/bump.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/dequeue.hpp>
-#include <nostd/string_view.hpp>
 
 #include "check.hpp"
 
@@ -13,7 +19,7 @@ using namespace nostd;
 namespace {
 
 constexpr int comptime_dequeue() noexcept {
-    Dequeue<int> values{};
+    Dequeue<int> values;
     for (int item = 1; item <= 8; item += 1) {
         push_last(&values, item);
     }
@@ -52,7 +58,7 @@ constexpr int comptime_dequeue() noexcept {
     if (empty_first.popped || empty_last.popped || !is_empty(values)) return 0;
     if (!is_sorted(values)) return 0;
 
-    Dequeue<int> mixed{};
+    Dequeue<int> mixed;
     for (int item = 1; item <= 8; item += 1) {
         push_last(&mixed, item);
     }
@@ -80,7 +86,7 @@ constexpr int comptime_dequeue() noexcept {
 
 void test_dequeue() {
     CHECK(comptime_dequeue() == 1);
-    Dequeue<int> values{};
+    Dequeue<int> values;
     CHECK(is_empty(values));
     CHECK(get_first(&values) == nullptr);
     CHECK(get_last(&values) == nullptr);
@@ -136,8 +142,8 @@ void test_dequeue() {
     CHECK(pop_first(&values) == -2);
     destroy(&values);
 
-    Dequeue<int> front{};
-    Dequeue<s64> back{};
+    Dequeue<int> front;
+    Dequeue<s64> back;
     for (int item = 1; item <= 4; item += 1) {
         push_last(&front, item);
         push_first(&back, s64{5 - item});
@@ -150,7 +156,7 @@ void test_dequeue() {
     destroy(&front);
     destroy(&back);
 
-    Dequeue<int> tight_growth{};
+    Dequeue<int> tight_growth;
     for (int item = 0; item < 8; item += 1) {
        push_last(&tight_growth, item);
     }
@@ -173,7 +179,7 @@ void test_dequeue() {
     }
     destroy(&tight_growth);
 
-    Dequeue<u8> bytes{};
+    Dequeue<u8> bytes;
     for (u8 item = 1; item <= 6; item += 1) {
         push_last(&bytes, item);
     }
@@ -184,11 +190,11 @@ void test_dequeue() {
     CHECK(to_string_view(format<32>("%", bytes)) == "[9, 2, 3, 4, 5, 6]");
     destroy(&bytes);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Dequeue<int> from_arena{};
+    Dequeue<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     push_last(&from_arena, 11);
     push_first(&from_arena, *get_last(&from_arena));
@@ -196,13 +202,13 @@ void test_dequeue() {
     destroy(&from_arena);
     destroy(&arena);
 
-    Arena fixed{};
-    Arena_Options fixed_options{};
+    Arena fixed;
+    Arena_Options fixed_options;
     fixed_options.initial_capacity = 64;
     fixed_options.max_capacity     = 64;
     fixed_options.growth           = Arena_Growth::FIXED;
     init(&fixed, fixed_options);
-    Dequeue<int> tight{};
+    Dequeue<int> tight;
     init_with_allocator(&tight, to_allocator(&fixed));
     CHECK(try_reserve(&tight, 2));
     int *kept = tight.data;
@@ -212,11 +218,11 @@ void test_dequeue() {
     destroy(&tight);
     destroy(&fixed);
 
-    Arena fit_arena{};
-    Arena_Options fit_options{};
+    Arena fit_arena;
+    Arena_Options fit_options;
     fit_options.initial_capacity = 4096;
     init(&fit_arena, fit_options);
-    Dequeue<int> fitted{};
+    Dequeue<int> fitted;
     init(&fitted, 16, to_allocator(&fit_arena));
     for (int item = 0; item < 16; item += 1) {
         push_last(&fitted, item);
@@ -232,7 +238,7 @@ void test_dequeue() {
     int order[16] = {};
     const usize count = fitted.size;
     for (usize index = 0; index < count; index += 1) {
-        order[index] = fitted[index];
+        order[index] = fitted[index] = {};
     }
     int *fitted_data = fitted.data;
     shrink_to_fit(&fitted);
@@ -251,10 +257,10 @@ void test_dequeue() {
     destroy(&fitted);
     destroy(&fit_arena);
 
-    alignas(int) u8 blocked_storage[sizeof(int) * 5];
-    Bump blocked_bump{};
+    alignas(int) u8 blocked_storage[sizeof(int) * 5] = {};
+    Bump blocked_bump;
     init(&blocked_bump, blocked_storage, sizeof(blocked_storage));
-    Dequeue<int> blocked{};
+    Dequeue<int> blocked;
     init_with_allocator(&blocked, to_allocator(&blocked_bump));
     CHECK(try_reserve(&blocked, 4));
     for (int item = 1; item <= 4; item += 1) {
@@ -274,7 +280,7 @@ void test_dequeue() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Dequeue<int> temporary{};
+        Dequeue<int> temporary;
         push_first(&temporary, 8);
         CHECK(temporary[0] == 8);
         CHECK(temporary.capacity == DEQUEUE_MIN_CAPACITY);
@@ -282,7 +288,7 @@ void test_dequeue() {
     }
     destroy_temporary_storage();
 
-    Dequeue<int> mixed{};
+    Dequeue<int> mixed;
     for (int item = 1; item <= 8; item += 1) {
         push_last(&mixed, item);
     }

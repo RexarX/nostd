@@ -1,5 +1,7 @@
-#include <nostd/array.hpp>
 #include <nostd/hash.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/array.hpp>
 #include <nostd/slice.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
@@ -175,11 +177,11 @@ void test_hash() {
     CHECK(hash(&left) != hash(&right));
     CHECK(hash(&left) == knuth_hash(bit_cast<uptr>(&left)));
 
-    Static_String<4> text{};
+    Static_String<4> text;
     append(&text, "ab");
     CHECK(hash(text) == hash("ab"));
 
-    Static_Array<u32, 4> numbers{};
+    Array<u32, 4> numbers;
     append(&numbers, u32{1});
     append(&numbers, u32{2});
     CHECK(hash(numbers) == hash(pair));

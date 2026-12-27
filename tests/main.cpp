@@ -23,6 +23,8 @@ void test_dequeue();
 void test_heap();
 void test_linked_list();
 void test_queue();
+void test_spsc_queue();
+void test_mpmc_queue();
 void test_red_black_tree();
 void test_stack();
 void test_allocator();
@@ -82,6 +84,8 @@ int main() {
     test_heap();
     test_linked_list();
     test_queue();
+    test_spsc_queue();
+    test_mpmc_queue();
     test_red_black_tree();
     test_stack();
     test_allocator();

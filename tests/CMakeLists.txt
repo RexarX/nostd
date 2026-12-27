@@ -21,6 +21,7 @@ set(NOSTD_TESTS
     chars.cpp
     check.hpp
     checked.cpp
+    concurrent_queue.hpp
     defer.cpp
     dequeue.cpp
     filesystem.cpp
@@ -34,6 +35,7 @@ set(NOSTD_TESTS
     main.cpp
     math.cpp
     meta.cpp
+    mpmc_queue.cpp
     panic.cpp
     parse.cpp
     posix.cpp
@@ -48,6 +50,7 @@ set(NOSTD_TESTS
     sort_scalar.cpp
     source_code_location.cpp
     spin_lock.cpp
+    spsc_queue.cpp
     stack.cpp
     stack_trace.cpp
     string.cpp

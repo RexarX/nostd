@@ -93,7 +93,7 @@ void test_panic() {
     NOSTD_PANIC("%%");
     CHECK(g_message == "%%");
 
-    char long_message[PANIC_MESSAGE_CAPACITY + 1]{};
+    char long_message[PANIC_MESSAGE_CAPACITY + 1] = {};
     for (usize index = 0; index < PANIC_MESSAGE_CAPACITY; index += 1) {
         long_message[index] = 'a';
     }

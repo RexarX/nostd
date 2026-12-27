@@ -1,11 +1,16 @@
+#include <nostd/hash_set.hpp>
+
+#include <nostd/types.hpp>
 #include <nostd/chars.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
-#include <nostd/hash_set.hpp>
-#include <nostd/mem/arena.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
+#include <nostd/mem/arena.hpp>
 #include <nostd/mem/temporary_storage.hpp>
 #include <nostd/string_view.hpp>
+#include <nostd/detail/hash_slots.hpp>
 
 #include "check.hpp"
 
@@ -84,7 +89,7 @@ struct Id_Equal {
 
 constexpr int comptime_hash_set() noexcept {
     int status = 1;
-    Hash_Set<int> values{};
+    Hash_Set<int> values;
     if (!add(&values, 2) || !add(&values, 1) || !add(&values, 3)) status = 2;
     if (status == 1 && add(&values, 1)) status = 3;
     if (status == 1 && (!is_valid(values) || !contains(values, 1) || find(values, 1) == nullptr || *find(values, 1) != 1)) {
@@ -104,7 +109,7 @@ constexpr int comptime_hash_set() noexcept {
     if (status == 1 && (!is_sorted(values) || !is_valid(values) || hash(values) != hashed)) status = 8;
     if (status == 1 && (find(values, 3) == nullptr || to_string_view(format<32>("%", values)) != "{1, 2, 3}")) status = 9;
 
-    Hash_Set<int> copy{};
+    Hash_Set<int> copy;
     if (!add(&copy, 3) || !add(&copy, 1) || !add(&copy, 2)) status = 10;
     if (status == 1 && (values != copy || hash(values) != hash(copy))) status = 11;
     if (status == 1 && (!remove(&values, 2) || contains(values, 2) || !is_valid(values))) status = 12;
@@ -125,7 +130,7 @@ constexpr int comptime_hash_set() noexcept {
 void test_hash_set() {
     CHECK(comptime_hash_set() == 1);
 
-    Hash_Set<int> values{};
+    Hash_Set<int> values;
     CHECK(is_empty(values));
     CHECK(is_valid(values));
     CHECK(is_sorted(values));
@@ -146,7 +151,7 @@ void test_hash_set() {
     CHECK(to_string_view(format<32>("%", values)) == "{0, -1, 1}");
     destroy(&values);
 
-    Hash_Set<int> grown{};
+    Hash_Set<int> grown;
     for (int key = 0; key < 11; key += 1) {
         CHECK(add(&grown, key));
         CHECK(is_valid(grown));
@@ -157,7 +162,7 @@ void test_hash_set() {
     CHECK(is_valid(grown));
     destroy(&grown);
 
-    Hash_Set<int> many{};
+    Hash_Set<int> many;
     for (int key = 0; key < 10000; key += 1) {
         CHECK(add(&many, key));
     }
@@ -174,7 +179,7 @@ void test_hash_set() {
     CHECK(is_valid(many));
     destroy(&many);
 
-    Hash_Set<int> churn{};
+    Hash_Set<int> churn;
     reserve(&churn, 16);
     const usize churn_slots = churn.slots.size;
     for (int round = 0; round < 50; round += 1) {
@@ -193,7 +198,7 @@ void test_hash_set() {
     CHECK(!contains(churn, 10));
     destroy(&churn);
 
-    Hash_Set<int> reserved{};
+    Hash_Set<int> reserved;
     reserve(&reserved, 20);
     const usize reserved_slots = reserved.slots.size;
     for (int key = 0; key < 20; key += 1) {
@@ -203,7 +208,7 @@ void test_hash_set() {
     CHECK(is_valid(reserved));
     destroy(&reserved);
 
-    Hash_Set<int> ordered{};
+    Hash_Set<int> ordered;
     CHECK(add(&ordered, 2));
     CHECK(add(&ordered, 1));
     CHECK(add(&ordered, 3));
@@ -221,7 +226,7 @@ void test_hash_set() {
     CHECK(to_string_view(format<32>("%", ordered)) == "{3, 2, 1}");
     destroy(&ordered);
 
-    Hash_Set<Ranked> ranked{};
+    Hash_Set<Ranked> ranked;
     CHECK(add(&ranked, Ranked{2, 1}));
     CHECK(add(&ranked, Ranked{1, 1}));
     CHECK(add(&ranked, Ranked{2, 2}));
@@ -248,8 +253,8 @@ void test_hash_set() {
     CHECK(contains(ranked, Ranked{2, 2}));
     destroy(&ranked);
 
-    Hash_Set<int> left{};
-    Hash_Set<int> right{};
+    Hash_Set<int> left;
+    Hash_Set<int> right;
     CHECK(add(&left, 1));
     CHECK(add(&left, 3));
     CHECK(add(&right, 3));
@@ -261,7 +266,7 @@ void test_hash_set() {
     destroy(&left);
     destroy(&right);
 
-    Hash_Set<String_View, Case_Insensitive_Hash, Case_Insensitive_Equal> names{};
+    Hash_Set<String_View, Case_Insensitive_Hash, Case_Insensitive_Equal> names;
     CHECK(add(&names, String_View{"Hello"}));
     CHECK(contains(names, String_View{"HELLO"}));
     CHECK(!add(&names, String_View{"hello"}));
@@ -271,7 +276,7 @@ void test_hash_set() {
     CHECK(is_valid(names));
     destroy(&names);
 
-    Hash_Set<int, Constant_Hash> collided{};
+    Hash_Set<int, Constant_Hash> collided;
     for (int key = 0; key < 32; key += 1) {
         CHECK(add(&collided, key));
     }
@@ -283,7 +288,7 @@ void test_hash_set() {
     CHECK(is_valid(collided));
     destroy(&collided);
 
-    Hash_Set<Label, Id_Hash, Id_Equal> labels{};
+    Hash_Set<Label, Id_Hash, Id_Equal> labels;
     CHECK(add(&labels, Label{1, 10}));
     CHECK(contains(labels, Label{1, 99}));
     CHECK(!add(&labels, Label{1, 4}));
@@ -294,7 +299,7 @@ void test_hash_set() {
     CHECK(is_valid(labels));
     destroy(&labels);
 
-    Hash_Set<int> fitted{};
+    Hash_Set<int> fitted;
     for (int key = 0; key < 20; key += 1) {
         CHECK(add(&fitted, key));
     }
@@ -319,7 +324,7 @@ void test_hash_set() {
     CHECK(contains(fitted, 6));
     destroy(&fitted);
 
-    Hash_Set<s64> wide_keys{};
+    Hash_Set<s64> wide_keys;
     CHECK(add(&wide_keys, s64{7}));
     CHECK(contains(wide_keys, 7));
     CHECK(find(wide_keys, 7) != nullptr && *find(wide_keys, 7) == 7);
@@ -328,18 +333,18 @@ void test_hash_set() {
     CHECK(!contains(wide_keys, 7));
     destroy(&wide_keys);
 
-    Hash_Set<String_View> words{};
+    Hash_Set<String_View> words;
     CHECK(add(&words, String_View{"hello"}));
     CHECK(contains(words, "hello"));
     CHECK(find(words, "hello") != nullptr);
     CHECK(remove(&words, "hello"));
     destroy(&words);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Hash_Set<int> from_arena{};
+    Hash_Set<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     CHECK(add(&from_arena, 4));
     CHECK(contains(from_arena, 4));
@@ -350,7 +355,7 @@ void test_hash_set() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Hash_Set<int> temporary{};
+        Hash_Set<int> temporary;
         CHECK(add(&temporary, 8));
         CHECK(add(&temporary, 3));
         CHECK(contains(temporary, 3));

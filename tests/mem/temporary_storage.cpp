@@ -15,7 +15,7 @@ void test_temporary_storage() {
     CHECK(has_caps(get_temporary_allocator(), Allocator_Caps::MULTIPLE_THREADS));
     CHECK(!has_temporary_storage());
 
-    Arena_Options options{};
+    Arena_Options options;
     options.initial_capacity = 256;
     options.max_capacity     = 256;
     options.growth           = Arena_Growth::FIXED;

@@ -1,4 +1,7 @@
 #include <nostd/io.hpp>
+
+#include <nostd/types.hpp>
+#include <nostd/string_view.hpp>
 #include <nostd/native.hpp>
 #include <nostd/platform.hpp>
 
@@ -21,7 +24,7 @@ void test_io() {
     CHECK(try_get(text, 1) == text.data + 1);
     CHECK(try_get(text, text.size) == nullptr);
     CHECK(write_stdout("io\n") == 3);
-    String_View empty{};
+    String_View empty;
     empty.size = 1;
     CHECK(write_stdout(empty) == 0);
     CHECK(flush_stdout());

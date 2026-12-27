@@ -1,19 +1,21 @@
-#include <nostd/mem/aligned_alloc.hpp>
 #include <nostd/mem/memory_debugger.hpp>
+
+#include <nostd/mem/allocator.hpp>
+#include <nostd/mem/aligned_alloc.hpp>
 
 #include "../check.hpp"
 
 using namespace nostd;
 
 void test_memory_debugger() {
-    Memory_Debugger debugger{};
-    Memory_Debugger_Options options{};
+    Memory_Debugger debugger;
+    Memory_Debugger_Options options;
     options.break_on_error       = false;
     options.capture_stack_traces = true;
     options.freed_history        = 16;
     init(&debugger, options);
 
-    Tracked_Allocator tracked{};
+    Tracked_Allocator tracked;
     tracked.debugger = &debugger;
     tracked.inner    = HEAP_ALLOCATOR;
     Allocator allocator = to_allocator(&tracked);
@@ -48,7 +50,7 @@ void test_memory_debugger() {
     free(allocator, block);
     CHECK(get_memory_debugger_stats(&debugger).error_count == 1);
 
-    Tracked_Allocator other{};
+    Tracked_Allocator other;
     other.debugger = &debugger;
     other.inner    = HEAP_ALLOCATOR;
     void *owned = allocate(allocator, 8);

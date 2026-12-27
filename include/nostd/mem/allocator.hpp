@@ -5,10 +5,10 @@
 #include <nostd/checked.hpp>
 #include <nostd/defer.hpp>
 #include <nostd/macro.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/platform.hpp>
 #include <nostd/types.hpp>
+#include <nostd/mem/common.hpp>
 
 namespace nostd {
 

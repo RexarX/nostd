@@ -1,12 +1,16 @@
+#include <nostd/hash_table.hpp>
+
+#include <nostd/types.hpp>
 #include <nostd/chars.hpp>
-#include <nostd/detail/hash_slots.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
-#include <nostd/hash_table.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
 #include <nostd/mem/common.hpp>
 #include <nostd/mem/temporary_storage.hpp>
-#include <nostd/string_view.hpp>
+#include <nostd/detail/hash_slots.hpp>
 
 #include "check.hpp"
 
@@ -88,7 +92,7 @@ struct Id_Equal {
 
 constexpr int comptime_hash_table() noexcept {
     int status = 1;
-    Hash_Table<int, int> values{};
+    Hash_Table<int, int> values;
     add(&values, 2, 20);
     add(&values, 1, 10);
     add(&values, 3, 30);
@@ -112,7 +116,7 @@ constexpr int comptime_hash_table() noexcept {
         status = 8;
     }
 
-    Hash_Table<int, int> copy{};
+    Hash_Table<int, int> copy;
     add(&copy, 3, 30);
     add(&copy, 1, 10);
     add(&copy, 2, 20);
@@ -132,7 +136,7 @@ constexpr int comptime_hash_table() noexcept {
     set(&values, 5, 50);
     if (status == 1 && (*find(&values, 4) != 41 || *find(values, 5) != 50 || values.entries.size != 4)) status = 14;
 
-    Hash_Table<int, int, Constant_Hash> collided{};
+    Hash_Table<int, int, Constant_Hash> collided;
     for (int key = 0; key < 8; key += 1) {
         add(&collided, key, key + 1);
     }
@@ -161,7 +165,7 @@ constexpr int comptime_hash_table() noexcept {
 void test_hash_table() {
     CHECK(comptime_hash_table() == 1);
 
-    Hash_Table<int, int> values{};
+    Hash_Table<int, int> values;
     CHECK(is_empty(values));
     CHECK(is_valid(values));
     CHECK(is_sorted(values));
@@ -183,7 +187,7 @@ void test_hash_table() {
     CHECK(to_string_view(format<32>("%", values)) == "{0: 10, -1: 11, 1: 13}");
     destroy(&values);
 
-    Hash_Table<int, int> grown{};
+    Hash_Table<int, int> grown;
     for (int key = 0; key < 11; key += 1) {
         add(&grown, key, key);
         CHECK(is_valid(grown));
@@ -195,7 +199,7 @@ void test_hash_table() {
     CHECK(is_valid(grown));
     destroy(&grown);
 
-    Hash_Table<int, int> many{};
+    Hash_Table<int, int> many;
     for (int key = 0; key < 10000; key += 1) {
         add(&many, key, key * 2);
     }
@@ -214,7 +218,7 @@ void test_hash_table() {
     CHECK(is_valid(many));
     destroy(&many);
 
-    Hash_Table<int, int> churn{};
+    Hash_Table<int, int> churn;
     reserve(&churn, 16);
     const usize churn_slots = churn.slots.size;
     for (int round = 0; round < 50; round += 1) {
@@ -235,7 +239,7 @@ void test_hash_table() {
     CHECK(!contains(churn, 10));
     destroy(&churn);
 
-    Hash_Table<int, int> reserved{};
+    Hash_Table<int, int> reserved;
     reserve(&reserved, 20);
     const usize reserved_slots = reserved.slots.size;
     for (int key = 0; key < 20; key += 1) {
@@ -245,7 +249,7 @@ void test_hash_table() {
     CHECK(is_valid(reserved));
     destroy(&reserved);
 
-    Hash_Table<int, int> ordered{};
+    Hash_Table<int, int> ordered;
     add(&ordered, 2, 20);
     add(&ordered, 1, 10);
     add(&ordered, 3, 30);
@@ -265,7 +269,7 @@ void test_hash_table() {
     CHECK(to_string_view(format<64>("%", ordered)) == "{3: 30, 2: 20, 1: 10}");
     destroy(&ordered);
 
-    Hash_Table<Ranked, int> ranked{};
+    Hash_Table<Ranked, int> ranked;
     add(&ranked, Ranked{2, 1}, 1);
     add(&ranked, Ranked{1, 1}, 2);
     add(&ranked, Ranked{2, 2}, 3);
@@ -293,8 +297,8 @@ void test_hash_table() {
     CHECK(*find(ranked, Ranked{2, 2}) == 3);
     destroy(&ranked);
 
-    Hash_Table<int, int> left{};
-    Hash_Table<int, int> right{};
+    Hash_Table<int, int> left;
+    Hash_Table<int, int> right;
     add(&left, 1, 2);
     add(&left, 3, 4);
     add(&right, 3, 4);
@@ -307,8 +311,8 @@ void test_hash_table() {
     destroy(&left);
     destroy(&right);
 
-    Hash_Table<int, s64> wide{};
-    Hash_Table<int, int> narrow{};
+    Hash_Table<int, s64> wide;
+    Hash_Table<int, int> narrow;
     add(&wide, 1, s64{4});
     add(&narrow, 1, 4);
     CHECK(wide == narrow);
@@ -317,7 +321,7 @@ void test_hash_table() {
     destroy(&wide);
     destroy(&narrow);
 
-    Hash_Table<String_View, int, Case_Insensitive_Hash, Case_Insensitive_Equal> names{};
+    Hash_Table<String_View, int, Case_Insensitive_Hash, Case_Insensitive_Equal> names;
     add(&names, String_View{"Hello"}, 1);
     CHECK(contains(names, String_View{"HELLO"}));
     CHECK(*find(names, String_View{"hello"}) == 1);
@@ -329,7 +333,7 @@ void test_hash_table() {
     CHECK(is_valid(names));
     destroy(&names);
 
-    Hash_Table<int, int, Constant_Hash> collided{};
+    Hash_Table<int, int, Constant_Hash> collided;
     for (int key = 0; key < 32; key += 1) {
         add(&collided, key, key);
     }
@@ -346,7 +350,7 @@ void test_hash_table() {
     CHECK(is_valid(collided));
     destroy(&collided);
 
-    Hash_Table<Label, int, Id_Hash, Id_Equal> labels{};
+    Hash_Table<Label, int, Id_Hash, Id_Equal> labels;
     add(&labels, Label{1, 10}, 5);
     CHECK(contains(labels, Label{1, 99}));
     CHECK(*find(labels, Label{1, 0}) == 5);
@@ -358,7 +362,7 @@ void test_hash_table() {
     CHECK(is_valid(labels));
     destroy(&labels);
 
-    Hash_Table<int, int> fitted{};
+    Hash_Table<int, int> fitted;
     for (int key = 0; key < 20; key += 1) {
         add(&fitted, key, key);
     }
@@ -383,7 +387,7 @@ void test_hash_table() {
     CHECK(*find(&fitted, 6) == 7);
     destroy(&fitted);
 
-    Hash_Table<s64, int> wide_keys{};
+    Hash_Table<s64, int> wide_keys;
     add(&wide_keys, s64{7}, 70);
     CHECK(contains(wide_keys, 7));
     CHECK(*find(wide_keys, 7) == 70);
@@ -393,18 +397,18 @@ void test_hash_table() {
     CHECK(!contains(wide_keys, 7));
     destroy(&wide_keys);
 
-    Hash_Table<String_View, int> words{};
+    Hash_Table<String_View, int> words;
     add(&words, String_View{"hello"}, 1);
     CHECK(contains(words, "hello"));
     CHECK(*find(words, "hello") == 1);
     CHECK(remove(&words, "hello").removed);
     destroy(&words);
 
-    Arena arena{};
-    Arena_Options options{};
+    Arena arena;
+    Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
-    Hash_Table<int, int> from_arena{};
+    Hash_Table<int, int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
     add(&from_arena, 4, 1);
     add(&from_arena, 1, 4);
@@ -416,7 +420,7 @@ void test_hash_table() {
     {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
-        Hash_Table<int, int> temporary{};
+        Hash_Table<int, int> temporary;
         add(&temporary, 8, 3);
         add(&temporary, 3, 8);
         CHECK(*find(&temporary, 3) == 8);

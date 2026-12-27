@@ -1,5 +1,9 @@
 #include <nostd/filesystem.hpp>
 
+#include <nostd/types.hpp>
+#include <nostd/string.hpp>
+#include <nostd/string_view.hpp>
+
 #include "check.hpp"
 
 using namespace nostd;
@@ -105,7 +109,7 @@ void test_filesystem() {
     CHECK(joined == "/abs");
     destroy(&joined);
 
-    String cwd{};
+    String cwd;
     CHECK(get_working_directory(&cwd) == File_Error::NONE);
     CHECK(is_absolute_path(cwd));
 
@@ -120,12 +124,12 @@ void test_filesystem() {
     String hello = join_paths(root, "hello.txt");
     CHECK(write_entire_file(hello, "hello") == File_Error::NONE);
 
-    String loaded{};
+    String loaded;
     CHECK(read_entire_file(hello, &loaded) == File_Error::NONE);
     CHECK(loaded == "hello");
     destroy(&loaded);
 
-    File file{};
+    File file;
     CHECK(open(&file, hello, File_Mode::READ) == File_Error::NONE);
     CHECK(is_open(file));
     const native::File_Handle native_handle = get_native_handle(file);
@@ -170,7 +174,7 @@ void test_filesystem() {
     String exclusive_path = join_paths(root, "exclusive.txt");
     CHECK(open(&file, exclusive_path, File_Mode::CREATE_EXCLUSIVE) == File_Error::NONE);
     CHECK(write(&file, "original", 8) == File_Error::NONE);
-    File collision{};
+    File collision;
     CHECK(open(&collision, exclusive_path, File_Mode::CREATE_EXCLUSIVE) == File_Error::ALREADY_EXISTS);
     CHECK(!is_open(collision));
     close(&file);
@@ -208,7 +212,7 @@ void test_filesystem() {
     CHECK(loaded == "ю");
     destroy(&loaded);
 
-    File_Info info{};
+    File_Info info;
     CHECK(get_file_info(hello, &info) == File_Error::NONE);
     CHECK(info.type == File_Type::FILE);
     CHECK(info.size == 5);
@@ -231,7 +235,7 @@ void test_filesystem() {
     CHECK(delete_file(moved) == File_Error::NONE);
     CHECK(!path_exists(moved));
 
-    Mapped_File mapped{};
+    Mapped_File mapped;
     CHECK(map_file(&mapped, hello) == File_Error::NONE);
     CHECK(mapped.size == 5);
     CHECK(to_string_view(mapped) == "AYZYZ");
@@ -247,7 +251,7 @@ void test_filesystem() {
     String buffered_path = join_paths(root, "buffered.txt");
     CHECK(open(&file, buffered_path, File_Mode::WRITE) == File_Error::NONE);
     u8 storage[8] = {};
-    Buffered_Writer writer{};
+    Buffered_Writer writer;
     init(&writer, &file, create_slice(storage, 8));
     CHECK(write(&writer, "12345", 5) == File_Error::NONE);
     CHECK(write(&writer, "67890ABCDE", 10) == File_Error::NONE);
@@ -262,9 +266,9 @@ void test_filesystem() {
     String lines_path = join_paths(root, "lines.txt");
     CHECK(write_entire_file(lines_path, "one\r\ntwo\nthree-is-longer-than-eight\nlast") == File_Error::NONE);
     CHECK(open(&file, lines_path, File_Mode::READ) == File_Error::NONE);
-    Buffered_Reader reader{};
+    Buffered_Reader reader;
     init(&reader, &file, create_slice(storage, 8));
-    String line{};
+    String line;
     init(&line);
     CHECK(read_line(&reader, &line));
     CHECK(line == "one");
@@ -285,7 +289,7 @@ void test_filesystem() {
     CHECK(delete_directory("nostd_test_files/a") == File_Error::DIRECTORY_NOT_EMPTY);
     CHECK(make_directory(hello) == File_Error::ALREADY_EXISTS);
 
-    Visit_Count count{};
+    Visit_Count count;
     CHECK(visit_directory(root, count_visit, &count, {.recursive = true}) == File_Error::NONE);
     CHECK(count.files >= 4);
     CHECK(count.directories >= 2);
@@ -296,7 +300,7 @@ void test_filesystem() {
     CHECK(visit_directory(root, stop_visit, &seen) == File_Error::NONE);
     CHECK(seen == 1);
 
-    Visit_Count skipped{};
+    Visit_Count skipped;
     CHECK(visit_directory(root, skip_visit, &skipped, {.recursive = true}) == File_Error::NONE);
     CHECK(skipped.skipped_hit == 1);
     CHECK(!skipped.saw_deep);
@@ -308,19 +312,19 @@ void test_filesystem() {
     };
     CHECK(visit_directory(root, listed_one) == File_Error::NONE);
 
-    Array<String> listed{};
+    Array<String> listed;
     CHECK(list_directory(root, &listed) == File_Error::NONE);
     CHECK(listed.size > 0);
     destroy_strings(&listed);
 
-    String absolute{};
+    String absolute;
     CHECK(get_absolute_path(hello, &absolute) == File_Error::NONE);
     CHECK(is_absolute_path(absolute));
     CHECK(get_file_name(absolute) == "hello.txt");
     destroy(&absolute);
 
     CHECK(set_working_directory(root) == File_Error::NONE);
-    String inside{};
+    String inside;
     CHECK(get_working_directory(&inside) == File_Error::NONE);
     CHECK(is_absolute_path(inside));
     CHECK(set_working_directory(cwd) == File_Error::NONE);

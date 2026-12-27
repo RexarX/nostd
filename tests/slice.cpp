@@ -1,7 +1,12 @@
 #include <nostd/slice.hpp>
 
 #include <nostd/types.hpp>
+#include <nostd/algorithm.hpp>
+#include <nostd/format.hpp>
+#include <nostd/hash.hpp>
 #include <nostd/meta.hpp>
+#include <nostd/sort.hpp>
+#include <nostd/string_view.hpp>
 
 #include "check.hpp"
 
@@ -21,6 +26,8 @@ void test_slice() {
     CHECK(try_get(full, full.size) == nullptr);
     auto part = slice(full, 1, 2);
     CHECK(part.size == 2 && part.data[0] == 2 && part.data[1] == 3);
+    CHECK(to_string_view(format<16>("%", part)) == "[2, 3]");
+    CHECK(hash(part) == hash_range(suffix, 2));
     const Find_Index two = find_index(full, 2);
     CHECK(two.found && two.index == 1);
     const Find_Index suffix_at = find_index(full, create_slice(suffix, 2));
@@ -74,8 +81,16 @@ void test_slice() {
     }
     CHECK(sum == 6);
 
-    int mutable_items[]          = {1, 2, 3};
-    Slice<int> mutable_view      = create_slice(mutable_items, 3);
-    Slice<const int> const_view  = mutable_view;
+    int mutable_items[]         = {9, 3, 1, 2, 0};
+    Slice<int> mutable_view     = slice(create_slice(mutable_items, 5), 1, 3);
+    Slice<const int> const_view = mutable_view;
+    CHECK(!is_sorted(const_view));
+    sort(mutable_view);
     CHECK(const_view.size == 3 && const_view[0] == 1 && const_view.data == mutable_view.data);
+    CHECK(is_sorted(const_view));
+    constexpr auto descending = [](int left, int right) { return left > right; };
+    stable_sort(mutable_view, descending);
+    CHECK(is_sorted(const_view, descending));
+    CHECK(to_string_view(format<16>("%", mutable_view)) == "[3, 2, 1]");
+    CHECK(mutable_items[0] == 9 && mutable_items[4] == 0);
 }
