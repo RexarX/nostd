@@ -21,6 +21,10 @@ void test_stack_trace() {
     }
     CHECK(seen == trace.count);
 
+    CHECK(contains(trace, trace.frames[0]));
+    CHECK(count(trace, trace.frames[0]) > 0);
+    CHECK(count(trace, nullptr) == 0);
+
     const Stack_Frame_Info info = describe_stack_frame(trace.frames[0]);
     CHECK(info.module.data != nullptr || info.function.data != nullptr || info.offset == 0 || info.offset != 0);
 
@@ -32,14 +36,15 @@ void test_stack_trace() {
     auto formatted = format("%", trace);
     defer { destroy(&formatted); };
     CHECK(formatted.error == Format_Error::NONE);
-    const char *formatted_data = formatted.allocated != nullptr ? formatted.allocated : formatted.data;
-    CHECK(create_string_view(formatted_data, formatted.size) == to_string_view(text));
+    CHECK(to_string_view(formatted) == text);
 
     Stack_Trace empty;
     String blank = to_string(empty);
     defer { destroy(&blank); };
     CHECK(blank == "(empty stack)\n");
     CHECK(begin(empty) == end(empty));
+
+    CHECK(!contains(empty, trace.frames[0]) && count(empty, trace.frames[0]) == 0);
 
     const Stack_Trace skipped = capture_stack_trace(64);
     CHECK(skipped.count <= trace.count);

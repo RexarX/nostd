@@ -17,9 +17,13 @@ namespace {
 template <typename T>
 concept Is_Mutable_Int_Slice_Source = requires (T &source) { Slice<int>{source}; };
 
+template <typename T>
+concept Can_Fill_Slice = requires (T view) { fill(view, 1); };
+
 static_assert(Is_Trivially_Copyable<Slice<int>>);
 static_assert(!Is_Mutable_Int_Slice_Source<const int[2]>);
 static_assert(!Is_Mutable_Int_Slice_Source<short[2]>);
+static_assert(Can_Fill_Slice<Slice<int>> && !Can_Fill_Slice<Slice<const int>>);
 
 constexpr bool check_slice_arrays() {
     Slice<int> empty;
@@ -76,11 +80,13 @@ void test_slice() {
     CHECK(create_slice(data, 1) != create_slice(data, 2));
 
     int dest[] = {1, 2, 3, 4};
-    copy(create_slice(dest, 4), create_slice(suffix, 2));
+    copy(create_slice(dest, 4), suffix);
     CHECK(dest[0] == 2 && dest[1] == 3 && dest[2] == 3);
 
-    fill(create_slice(dest, 3), 7);
+    fill({dest, 3}, 7);
     CHECK(dest[0] == 7 && dest[1] == 7 && dest[2] == 7 && dest[3] == 4);
+    fill(dest, 0);
+    CHECK(dest[0] == 0 && dest[3] == 0);
 
     constexpr u32 value = 0xA1B2C3D4u;
     u32 restored        = 0;

@@ -198,7 +198,12 @@ template <typename Entry, typename Key, typename Equal>
     for (usize probes = 0; probes < slots.size; probes += 1) {
         const u32 slot = slots.data[index];
         if (slot == HASH_SLOT_EMPTY) {
-            if (have_tombstone) return {.slot = tombstone, .reused_tombstone = true};
+            if (have_tombstone) {
+                return {
+                    .slot = tombstone,
+                    .reused_tombstone = true
+                };
+            }
             return {.slot = index};
         }
         if (slot == HASH_SLOT_REMOVED) {
@@ -214,13 +219,22 @@ template <typename Entry, typename Key, typename Equal>
             }
             const Entry &entry = entries.data[entry_index];
             if (entry.hash == hashed && equal(entry.key, key)) {
-                return {.slot = index, .entry = entry_index, .found = true};
+                return {
+                    .slot = index,
+                    .entry = entry_index,
+                    .found = true
+                };
             }
         }
         advance_probe(&index, &step, mask);
     }
 
-    if (have_tombstone) return {.slot = tombstone, .reused_tombstone = true};
+    if (have_tombstone) {
+        return {
+            .slot = tombstone,
+            .reused_tombstone = true
+        };
+    }
     NOSTD_ASSERT(false, "Hash table probe did not finish (slots: %)!", slots.size);
     NOSTD_PANIC("Hash table probe did not finish!");
     return {};
@@ -373,8 +387,14 @@ template <typename Entry, typename Key, typename Hasher, typename Equal>
     }
 
     if (slots->size > 0) {
-        const auto found = find_slot(to_slice(*entries), to_slice(*slots), hashed, key, equal);
-        if (found.found) return {.hash = hashed, .entry = found.entry, .found = true};
+        const auto found = find_slot<Entry>(*entries, *slots, hashed, key, equal);
+        if (found.found) {
+            return {
+                .hash = hashed,
+                .entry = found.entry,
+                .found = true
+            };
+        }
     }
 
     ensure_space_for_one(entries, slots, slots_filled);

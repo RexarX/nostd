@@ -47,6 +47,8 @@ void test_assert();
 void test_defer();
 void test_bit();
 void test_bit_set();
+void test_bucket_array();
+void test_relative_pointer();
 void test_hash();
 void test_hash_set();
 void test_hash_table();
@@ -54,6 +56,8 @@ void test_math();
 void test_meta();
 void test_io();
 void test_print();
+void test_process(const char *executable);
+void run_process_child(int argc, char **argv);
 void test_source_code_location();
 void test_string();
 void test_type_info();
@@ -73,7 +77,8 @@ void test_sync();
 void test_thread();
 void test_thread_pool();
 
-int main() {
+int main(int argc, char **argv) {
+    if (argc > 1) run_process_child(argc, argv);
     test_algorithm();
     test_any();
     test_args();
@@ -108,6 +113,8 @@ int main() {
     test_defer();
     test_bit();
     test_bit_set();
+    test_bucket_array();
+    test_relative_pointer();
     test_hash();
     test_hash_set();
     test_hash_table();
@@ -115,6 +122,7 @@ int main() {
     test_meta();
     test_io();
     test_print();
+    test_process(argv[0]);
     test_source_code_location();
     test_string();
     test_type_info();

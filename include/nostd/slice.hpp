@@ -64,26 +64,25 @@ template <typename T, typename U>
     return count(view.data, view.size, value);
 }
 
-template <typename Dst, typename Src>
-    requires Is_Trivial_Value<Dst>
-constexpr void copy(Slice<Dst> destination, Slice<Src> source) noexcept {
-    using Src_Value = Remove_Const_Type<Src>;
-    static_assert(Is_Same<Dst, Src_Value>, "copy() expects the source and destination element types to match!");
+template <Is_Trivial_Value T>
+constexpr void copy(Slice<T> destination, Slice<const Identity<T>> source) noexcept {
     NOSTD_ASSERT(destination.data != nullptr || destination.size == 0);
     NOSTD_ASSERT(source.data != nullptr || source.size == 0);
     NOSTD_ASSERT(destination.size >= source.size, "Destanation size (%) is smaller than source size (%)!", destination.size, source.size);
     if (source.size == 0) [[unlikely]] {
         return;
     }
+
     copy(destination.data, source.data, source.size);
 }
 
 template <Is_Trivial_Value T>
-constexpr void fill(Slice<T> destination, const T &value) noexcept {
+constexpr void fill(Slice<Identity<T>> destination, const T &value) noexcept {
     NOSTD_ASSERT(destination.data != nullptr || destination.size == 0);
     if (destination.size == 0) [[unlikely]] {
         return;
     }
+
     fill(destination.data, value, destination.size);
 }
 

@@ -1,9 +1,13 @@
 #include "filesystem.hpp"
 
 #include <nostd/assert.hpp>
+#include <nostd/defer.hpp>
+#include <nostd/hash_table.hpp>
 #include <nostd/native.hpp>
+#include <nostd/panic.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
+#include <nostd/mem/allocator.hpp>
 #include <nostd/mem/temporary_storage.hpp>
 
 #include <dirent.h>
@@ -12,6 +16,24 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#if NOSTD_OS_LINUX
+#include <linux/magic.h>
+#include <sys/inotify.h>
+#include <sys/vfs.h>
+#endif
+
+namespace nostd {
+
+struct File_Watch_State {
+#if NOSTD_OS_LINUX
+    int descriptor = 0;
+    Hash_Table<int, String> paths;
+#endif
+    Hash_Table<String, File_Info> files;
+};
+
+} // namespace nostd
 
 namespace nostd::posix {
 
@@ -65,7 +87,7 @@ constexpr usize IO_CHUNK = 0x40000000u;
         }
         if (got == 0) break;
 
-        usize pending = static_cast<usize>(got);
+        auto pending = static_cast<usize>(got);
         u8 *pointer   = buffer;
         while (pending > 0) {
             const auto written = ::write(to, pointer, pending);
@@ -86,7 +108,7 @@ constexpr usize IO_CHUNK = 0x40000000u;
 
 [[nodiscard]] File_Error copy_descriptors(int from, int to) noexcept {
     const Copy_Status status = native::copy_contents(from, to);
-    if (status == Copy_Status::DONE) return File_Error::NONE;
+    if (status == Copy_Status::DONE)   return File_Error::NONE;
     if (status == Copy_Status::FAILED) return last_error();
     if (::lseek(from, 0, SEEK_SET) < 0) return last_error();
     if (::ftruncate(to, 0) != 0) return last_error();
@@ -106,10 +128,10 @@ File_Error open_file(File *file, String_View path, File_Mode mode, bool sequenti
     int flags = O_CLOEXEC;
     switch (mode) {
         using enum File_Mode;
-        case READ:       flags |= O_RDONLY; break;
-        case WRITE:      flags |= O_WRONLY | O_CREAT | O_TRUNC; break;
-        case APPEND:     flags |= O_WRONLY | O_CREAT | O_APPEND; break;
-        case READ_WRITE: flags |= O_RDWR; break;
+        case READ:             flags |= O_RDONLY; break;
+        case WRITE:            flags |= O_WRONLY | O_CREAT | O_TRUNC; break;
+        case APPEND:           flags |= O_WRONLY | O_CREAT | O_APPEND; break;
+        case READ_WRITE:       flags |= O_RDWR; break;
         case CREATE_EXCLUSIVE: flags |= O_WRONLY | O_CREAT | O_EXCL; break;
     }
 
@@ -125,7 +147,7 @@ void close_file(const File &file) noexcept {
 }
 
 File_Error read_file(File *file, void *data, usize bytes, usize *bytes_read) noexcept {
-    auto *pointer   = static_cast<u8 *>(data);
+    u8 *pointer   = static_cast<u8 *>(data);
     usize remaining = bytes;
     while (remaining > 0) {
         const usize chunk = remaining > IO_CHUNK ? IO_CHUNK : remaining;
@@ -144,7 +166,7 @@ File_Error read_file(File *file, void *data, usize bytes, usize *bytes_read) noe
 }
 
 File_Error write_file(File *file, const void *data, usize bytes) noexcept {
-    const auto *pointer = static_cast<const u8 *>(data);
+    const u8 *pointer = static_cast<const u8 *>(data);
     usize remaining     = bytes;
     while (remaining > 0) {
         const usize chunk  = remaining > IO_CHUNK ? IO_CHUNK : remaining;
@@ -168,7 +190,7 @@ File_Error seek_file(File *file, s64 offset, Seek_Origin origin) noexcept {
         case CURRENT: whence = SEEK_CUR; break;
         case END:     whence = SEEK_END; break;
     }
-    const off_t native_offset = static_cast<off_t>(offset);
+    const auto native_offset = static_cast<off_t>(offset);
     if (static_cast<s64>(native_offset) != offset) return File_Error::UNKNOWN;
     if (::lseek(to_file_handle(file->handle), native_offset, whence) < 0) return last_error();
     return File_Error::NONE;
@@ -347,7 +369,7 @@ bool is_directory_target(String_View path) noexcept {
 
 File_Error get_absolute_path(String_View path, String *out, Allocator allocator) noexcept {
     if (is_absolute_path(path)) {
-        init(out, allocator);
+        init_with_allocator(out, allocator);
         append(out, path);
     } else {
         const File_Error error = posix::get_working_directory(out, allocator);
@@ -359,7 +381,7 @@ File_Error get_absolute_path(String_View path, String *out, Allocator allocator)
 }
 
 File_Error get_working_directory(String *out, Allocator allocator) noexcept {
-    init(out, allocator, 256);
+    init(out, 256, allocator);
     while (true) {
         if (::getcwd(out->data, out->capacity + 1) != nullptr) {
             out->size = cstring_length(out->data);
@@ -378,6 +400,214 @@ File_Error set_working_directory(String_View path) noexcept {
     NOSTD_TEMPORARY_SCOPE();
     const Native_Path native = to_native_path(path);
     if (::chdir(native.data) != 0) return last_error();
+    return File_Error::NONE;
+}
+
+namespace {
+
+void destroy_snapshot(Hash_Table<String, File_Info> *files) noexcept {
+    for (auto &entry : files->entries) {
+        destroy(&entry.key);
+    }
+    destroy(files);
+}
+
+[[nodiscard]] File_Error snapshot(const File_Watch &watch, Hash_Table<String, File_Info> *files) noexcept {
+    init(files, 0, watch.path.allocator);
+    File_Error error = File_Error::NONE;
+    auto visit = [&](const Directory_Entry &entry) noexcept {
+        File_Info info;
+        error = get_file_info(entry.path, &info);
+        if (error != File_Error::NONE) return Visit_Result::STOP;
+        add(files, create_string(entry.path, watch.path.allocator), info);
+        return Visit_Result::CONTINUE;
+    };
+    const File_Error walk = visit_directory(watch.path, visit, {.recursive = watch.recursive});
+    if (walk != File_Error::NONE) error = walk;
+    if (error != File_Error::NONE) destroy_snapshot(files);
+    return error;
+}
+
+#if NOSTD_OS_LINUX
+[[nodiscard]] File_Error watch_directory(File_Watch_State *state, String_View path) noexcept {
+    constexpr u32 MASK = IN_CREATE | IN_DELETE | IN_MODIFY | IN_ATTRIB | IN_MOVED_FROM | IN_MOVED_TO |
+                         IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR | IN_DONT_FOLLOW;
+    String name = create_string(path, state->paths.entries.allocator);
+    const int id = ::inotify_add_watch(state->descriptor, name.data, MASK);
+    if (id < 0) {
+        const File_Error error = last_error();
+        destroy(&name);
+        return error;
+    }
+    String *previous = find(&state->paths, id);
+    if (previous != nullptr) destroy(previous);
+    set(&state->paths, id, name);
+    return File_Error::NONE;
+}
+
+[[nodiscard]] File_Error watch_tree(File_Watch *watch, String_View path) noexcept {
+    File_Error error = watch_directory(watch->state, path);
+    if (error != File_Error::NONE || !watch->recursive) return error;
+    auto visit = [&](const Directory_Entry &entry) noexcept {
+        if (entry.type != File_Type::DIRECTORY) return Visit_Result::CONTINUE;
+        error = watch_directory(watch->state, entry.path);
+        return error == File_Error::NONE ? Visit_Result::CONTINUE : Visit_Result::STOP;
+    };
+    const File_Error walk = visit_directory(path, visit, {.recursive = true});
+    return walk == File_Error::NONE ? error : walk;
+}
+
+void unwatch_tree(File_Watch_State *state, String_View path) noexcept {
+    usize index = 0;
+    while (index < state->paths.entries.size) {
+        auto *entry = &state->paths.entries[index];
+        const String_View candidate = entry->value;
+        if (candidate == path || (candidate.size > path.size && candidate[path.size] == '/' &&
+                begins_with(candidate, path))) {
+            const int id = entry->key;
+            ::inotify_rm_watch(state->descriptor, id);
+            destroy(&entry->value);
+            (void)remove(&state->paths, id);
+        } else {
+            index += 1;
+        }
+    }
+}
+
+File_Error poll_inotify(File_Watch *watch, File_Change_Callback callback, void *user) noexcept {
+    auto *state = watch->state;
+    alignas(inotify_event) u8 buffer[16384];
+    ssize bytes = 0;
+    do {
+        bytes = ::read(state->descriptor, buffer, sizeof(buffer));
+    } while (bytes < 0 && errno == EINTR);
+    if (bytes < 0) return errno == EAGAIN ? File_Error::NONE : last_error();
+
+    String path;
+    init_with_allocator(&path, watch->path.allocator);
+    defer { destroy(&path); };
+    usize offset = 0;
+    while (offset < static_cast<usize>(bytes)) {
+        const auto *event = reinterpret_cast<const inotify_event *>(buffer + offset);
+        offset += sizeof(inotify_event) + event->len;
+        if (event->mask & IN_Q_OVERFLOW) {
+            callback({watch->path, File_Change_Event::RESCAN}, user);
+            File_Watch replacement{.path = watch->path, .recursive = watch->recursive};
+            const File_Error error = start_watch(&replacement);
+            if (error != File_Error::NONE) return error;
+            stop_watch(watch);
+            watch->state = replacement.state;
+            return File_Error::NONE;
+        }
+        const String *parent = find(state->paths, event->wd);
+        if (parent == nullptr || (event->mask & IN_IGNORED)) continue;
+        if (event->len == 0) {
+            if (*parent == watch->path && (event->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT))) {
+                return File_Error::NOT_FOUND;
+            }
+            continue;
+        }
+
+        clear(&path);
+        append(&path, *parent);
+        if (path[path.size - 1] != '/') append(&path, '/');
+        append(&path, event->name);
+        File_Change_Event kind = File_Change_Event::MODIFIED;
+        if (event->mask & IN_CREATE)          kind = File_Change_Event::ADDED;
+        else if (event->mask & IN_DELETE)     kind = File_Change_Event::REMOVED;
+        else if (event->mask & IN_MOVED_FROM) kind = File_Change_Event::MOVED_FROM;
+        else if (event->mask & IN_MOVED_TO)   kind = File_Change_Event::MOVED_TO;
+        callback({path, kind}, user);
+
+        if (!watch->recursive || !(event->mask & IN_ISDIR)) continue;
+        if (event->mask & (IN_MOVED_FROM | IN_DELETE)) {
+            unwatch_tree(state, path);
+        } else if (event->mask & (IN_MOVED_TO | IN_CREATE)) {
+            const File_Error error = watch_tree(watch, path);
+            if (error == File_Error::NOT_FOUND) continue;
+            if (error != File_Error::NONE) return error;
+            // Children may have appeared before their watches were installed.
+            callback({path, File_Change_Event::RESCAN}, user);
+        }
+    }
+    return File_Error::NONE;
+}
+
+#endif
+
+} // namespace
+
+File_Error start_watch(File_Watch *watch) noexcept {
+    watch->state = allocate_array<File_Watch_State>(watch->path.allocator, 1);
+    if (watch->state == nullptr) [[unlikely]] {
+        NOSTD_PANIC("File watcher allocation failed!");
+        return File_Error::NO_SPACE;
+    }
+
+#if NOSTD_OS_LINUX
+    // WSL 9P mounts accept inotify watches but may never deliver events.
+    struct statfs filesystem = {};
+    if (::statfs(watch->path.data, &filesystem) != 0 || filesystem.f_type != V9FS_MAGIC) {
+        const int descriptor = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (descriptor < 0) {
+            const File_Error error = last_error();
+            free(watch->path.allocator, watch->state);
+            watch->state = nullptr;
+            return error;
+        }
+        watch->state->descriptor = descriptor;
+        init(&watch->state->paths, 0, watch->path.allocator);
+        const File_Error error = watch_tree(watch, watch->path);
+        if (error != File_Error::NONE) stop_watch(watch);
+        return error;
+    }
+    watch->state->descriptor = -1;
+#endif
+    const File_Error error = snapshot(*watch, &watch->state->files);
+    if (error != File_Error::NONE) {
+        free(watch->path.allocator, watch->state);
+        watch->state = nullptr;
+    }
+    return error;
+}
+
+void stop_watch(File_Watch *watch) noexcept {
+#if NOSTD_OS_LINUX
+    if (watch->state->descriptor >= 0) {
+        ::close(watch->state->descriptor);
+        for (auto &entry : watch->state->paths.entries) {
+            destroy(&entry.value);
+        }
+        destroy(&watch->state->paths);
+    }
+#endif
+    destroy_snapshot(&watch->state->files);
+    free(watch->path.allocator, watch->state);
+    watch->state = nullptr;
+}
+
+File_Error poll_watch(File_Watch *watch, File_Change_Callback callback, void *user) noexcept {
+#if NOSTD_OS_LINUX
+    if (watch->state->descriptor >= 0) return poll_inotify(watch, callback, user);
+#endif
+    Hash_Table<String, File_Info> files;
+    const File_Error error = snapshot(*watch, &files);
+    if (error != File_Error::NONE) return error;
+    auto *previous = &watch->state->files;
+    for (const auto &entry : previous->entries) {
+        if (!contains(files, entry.key)) callback({entry.key, File_Change_Event::REMOVED}, user);
+    }
+    for (const auto &entry : files.entries) {
+        const File_Info *old = find(*previous, entry.key);
+        if (old == nullptr) {
+            callback({entry.key, File_Change_Event::ADDED}, user);
+        } else if (old->type != entry.value.type || old->size != entry.value.size ||
+                old->modification_time != entry.value.modification_time) {
+            callback({entry.key, File_Change_Event::MODIFIED}, user);
+        }
+    }
+    destroy_snapshot(previous);
+    *previous = files;
     return File_Error::NONE;
 }
 

@@ -4,6 +4,7 @@
 #include <nostd/chars.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/meta.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/common.hpp>
@@ -91,12 +92,31 @@ constexpr int comptime_hash_set() noexcept {
     int status = 1;
     Hash_Set<int> values;
     if (!add(&values, 2) || !add(&values, 1) || !add(&values, 3)) status = 2;
+    static_assert(Is_Same<decltype(*begin(values)), const int &>);
     if (status == 1 && add(&values, 1)) status = 3;
     if (status == 1 && (!is_valid(values) || !contains(values, 1) || find(values, 1) == nullptr || *find(values, 1) != 1)) {
         status = 4;
     }
     if (status == 1 && (min(values) != 1 || max(values) != 3 || count(values, 2) != 1 || count(values, 9) != 0)) status = 5;
     if (status == 1 && (is_sorted(values) || to_string_view(format<32>("%", values)) != "{2, 1, 3}")) status = 6;
+
+    const auto &view = values;
+    auto iterator   = begin(view);
+    if (&(iterator += 3) != &iterator || iterator != end(view)) status = 20;
+    if (&(iterator -= 3) != &iterator || iterator != begin(view)) status = 20;
+    iterator -= -3;
+    if (iterator != end(view)) status = 20;
+    iterator += -3;
+    if (iterator != begin(view)) status = 20;
+    if (*iterator++ != 2 || *iterator != 1) status = 20;
+    if (&--iterator != &iterator || iterator != begin(view)) status = 20;
+    iterator = end(view);
+    if (iterator-- != end(view) || *(end(view) - 1) != 3 || iterator != end(view) - 1) status = 20;
+    if (&++iterator != &iterator || iterator != end(view)) status = 20;
+    iterator--;
+    iterator++;
+    if (iterator != end(view) || begin(view) + 3 != end(view)) status = 20;
+    if (end(view) + (-3) != begin(view) || begin(view) - (-3) != end(view)) status = 20;
 
     int key_sum = 0;
     for (const int key : values) {
@@ -267,12 +287,12 @@ void test_hash_set() {
     destroy(&right);
 
     Hash_Set<String_View, Case_Insensitive_Hash, Case_Insensitive_Equal> names;
-    CHECK(add(&names, String_View{"Hello"}));
-    CHECK(contains(names, String_View{"HELLO"}));
-    CHECK(!add(&names, String_View{"hello"}));
+    CHECK(add(&names, "Hello"));
+    CHECK(contains(names, "HELLO"));
+    CHECK(!add(&names, "hello"));
     CHECK(names.entries.size == 1);
-    CHECK(count(names, String_View{"Hello"}) == 1);
-    CHECK(count(names, String_View{"HELLO"}) == 0);
+    CHECK(count(names, "Hello") == 1);
+    CHECK(count(names, "HELLO") == 0);
     CHECK(is_valid(names));
     destroy(&names);
 
@@ -334,7 +354,7 @@ void test_hash_set() {
     destroy(&wide_keys);
 
     Hash_Set<String_View> words;
-    CHECK(add(&words, String_View{"hello"}));
+    CHECK(add(&words, "hello"));
     CHECK(contains(words, "hello"));
     CHECK(find(words, "hello") != nullptr);
     CHECK(remove(&words, "hello"));

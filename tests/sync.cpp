@@ -2,19 +2,18 @@
 
 #include <nostd/atomic.hpp>
 #include <nostd/platform.hpp>
+#include <nostd/process.hpp>
 #include <nostd/thread.hpp>
 #include <nostd/types.hpp>
 
 #include "check.hpp"
-
-#include <stdlib.h>
 
 using namespace nostd;
 
 namespace {
 
 void start_thread(Thread *thread, Thread_Proc proc, void *data) {
-    if (!init(thread, proc, data)) ::abort();
+    if (!init(thread, proc, data)) nostd::abort();
 }
 
 struct Mutex_Test {

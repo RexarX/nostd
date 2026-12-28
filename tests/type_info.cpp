@@ -13,6 +13,11 @@
 
 using namespace nostd;
 
+template <typename T>
+concept Is_Implicit_Type_Index = requires (const T &value) { compare(Type_Index{}, value); };
+
+static_assert(!Is_Implicit_Type_Index<int>);
+
 const Type_Info *get_s32_type_info_from_other_tu() noexcept;
 
 namespace sample {

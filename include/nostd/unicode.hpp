@@ -218,10 +218,11 @@ template <typename Unit>
 
 template <typename Unit>
 [[nodiscard]] constexpr usize write_encoded(u32 code_point, Unit *destination) noexcept {
+    NOSTD_ASSERT(destination != nullptr);
     if constexpr (sizeof(Unit) == 1) {
-        return encode_utf8(code_point, create_slice(destination, 4));
+        return encode_utf8(code_point, {destination, 4});
     } else if constexpr (sizeof(Unit) == 2) {
-        return encode_utf16(code_point, create_slice(destination, 2));
+        return encode_utf16(code_point, {destination, 2});
     } else {
         static_assert(sizeof(Unit) == 4, "transcode requires a 1, 2, or 4 byte code unit!");
         destination[0] = static_cast<Unit>(sanitize_scalar(code_point));
@@ -430,7 +431,10 @@ template <typename Unit>
         return decode_utf16(text);
     } else {
         const u32 code_point = sanitize_scalar(static_cast<u32>(text.data[0]));
-        return {.code_point = code_point, .size = 1};
+        return {
+            .code_point = code_point,
+            .size = 1
+        };
     }
 }
 
@@ -452,7 +456,10 @@ template <typename Unit>
         window.size = text.size - start;
         const Decoded decoded = decode_utf8(window);
         if (decoded.size == window.size) return decoded;
-        return {.code_point = UNICODE_REPLACEMENT, .size = 1};
+        return {
+            .code_point = UNICODE_REPLACEMENT,
+            .size = 1
+        };
     } else if constexpr (sizeof(Unit) == 2) {
         const u32 last = static_cast<u32>(text.data[text.size - 1]);
         if (text.size >= 2 && last >= 0xDC00u && last <= 0xDFFFu) {
@@ -470,7 +477,10 @@ template <typename Unit>
         return decode_utf16(tail);
     } else {
         const u32 code_point = sanitize_scalar(static_cast<u32>(text.data[text.size - 1]));
-        return {.code_point = code_point, .size = 1};
+        return {
+            .code_point = code_point,
+            .size = 1
+        };
     }
 }
 

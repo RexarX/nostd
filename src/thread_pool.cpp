@@ -457,7 +457,10 @@ Work_Handle submit(Thread_Pool *pool, Work work) noexcept {
     completion->next = state->handles;
     state->handles   = completion;
     unlock(&state->inbox_mutex);
-    return {._state = completion, ._pool_generation = state->generation};
+    return {
+        ._state = completion,
+        ._pool_generation = state->generation
+    };
 }
 
 bool is_valid(const Thread_Pool &pool, Work_Handle handle) noexcept {

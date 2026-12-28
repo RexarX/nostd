@@ -37,7 +37,7 @@ void append_frame(String *text, void *address) noexcept {
 
 String to_string(const Stack_Trace &trace, Allocator allocator) noexcept {
     String text;
-    init(&text, allocator);
+    init_with_allocator(&text, allocator);
     if (trace.count == 0) {
         append(&text, "(empty stack)\n");
         return text;

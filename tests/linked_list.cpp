@@ -36,6 +36,24 @@ constexpr int comptime_linked_list() noexcept {
     if (extra == 0 || values.size != 5) return 0;
     if (pop_first(&values) != 1 || pop_last(&values) != 4) return 0;
 
+    auto iterator = begin(values);
+    if (&(iterator += 3) != &iterator || iterator != end(values)) return 0;
+    if (&(iterator -= 3) != &iterator || iterator != begin(values)) return 0;
+    iterator -= -3;
+    if (iterator != end(values)) return 0;
+    iterator += -3;
+    if (iterator != begin(values)) return 0;
+    if (*iterator++ != 1 || *iterator != 2) return 0;
+    if (&--iterator != &iterator || iterator != begin(values)) return 0;
+    iterator = end(values);
+    if (iterator-- != end(values) || *iterator != 3) return 0;
+    if (&++iterator != &iterator || iterator != end(values)) return 0;
+    iterator--;
+    iterator++;
+    if (iterator != end(values) || begin(values) + 3 != end(values)) return 0;
+    if (end(values) + (-3) != begin(values) || begin(values) - (-3) != end(values)) return 0;
+    if (end(values) - 3 != begin(values)) return 0;
+
     constexpr int expected[] = {1, 2, 3};
     if (hash(values) != hash_range(expected, 3)) return 0;
     if (min(values) != 1 || max(values) != 3 || count(values, 2) != 1 || !is_sorted(values)) return 0;
@@ -60,7 +78,7 @@ constexpr int comptime_linked_list() noexcept {
     if (!popped.popped || popped.value != 2 || values.size != 2) return 0;
 
     clear(&values);
-    if (!is_empty(values) || get_first(values) != 0) return 0;
+    if (!is_empty(values) || get_first(values) != 0 || begin(values) != end(values)) return 0;
     const Linked_List_Pop_Result<int> empty_first = try_pop_first(&values);
     const Linked_List_Pop_Result<int> empty_last  = try_pop_last(&values);
     if (empty_first.popped || empty_last.popped || values.size != 0) return 0;
@@ -264,4 +282,11 @@ void test_linked_list() {
     CHECK(get_value(tagged, tagged_third)->key == 1 && get_value(tagged, tagged_third)->tag == 1);
     CHECK(is_sorted(tagged, Key_Less{}));
     destroy(&tagged);
+
+    Linked_List<int> filled;
+    CHECK(append(&filled, 1) != 0 && append(&filled, 2) != 0);
+    fill(&filled, 8);
+    CHECK(filled.size == 2 && *get_value(filled, get_first(filled)) == 8);
+    CHECK(*get_value(filled, get_next(filled, get_first(filled))) == 8);
+    destroy(&filled);
 }

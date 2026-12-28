@@ -144,6 +144,9 @@ void test_time() {
     const Monotonic_Time first  = now_monotonic();
     const Monotonic_Time second = now_monotonic();
     CHECK(second >= first);
+    CHECK(get_remaining_time(first, nanoseconds(-1)) == nanoseconds(-1));
+    CHECK(get_remaining_time(first, {}) == Duration{});
+    CHECK(get_remaining_time(first - milliseconds(1), milliseconds(1)) == Duration{});
 
     Timer timer;
     CHECK(get_start(timer) == Monotonic_Time{});

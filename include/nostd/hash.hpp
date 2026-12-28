@@ -191,7 +191,7 @@ template <Is_Character T, usize N>
 template <typename T, usize N>
     requires (!Is_Character<T>)
 [[nodiscard]] constexpr u64 hash(const T (&values)[N]) noexcept {
-    return hash_range(Slice{values});
+    return hash_range<const T>(values);
 }
 
 // Seeded with the field count, then each hash() result. A custom struct is
@@ -221,7 +221,7 @@ template <typename T>
 
 template <typename T>
 [[nodiscard]] constexpr u64 hash_range(const T *data, usize count) noexcept {
-    return hash_range(Slice{data, count});
+    return hash_range<const T>({data, count});
 }
 
 // True when hash(value) can be called.

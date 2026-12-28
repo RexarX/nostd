@@ -35,6 +35,26 @@ constexpr int comptime_red_black_tree() noexcept {
         if (!result.inserted || !is_valid(values)) return 0;
     }
     if (min(values) != 1 || max(values) != 7) return 0;
+
+    auto iterator = begin(values);
+    if (&(iterator += 7) != &iterator || iterator != end(values)) return 0;
+    if (&(iterator -= 7) != &iterator || iterator != begin(values)) return 0;
+    iterator -= -7;
+    if (iterator != end(values)) return 0;
+    iterator += -7;
+    if (iterator != begin(values)) return 0;
+    if (*iterator++ != 1 || *iterator != 2) return 0;
+    if (&--iterator != &iterator || iterator != begin(values)) return 0;
+    iterator = end(values);
+    if (iterator-- != end(values) || *iterator != 7) return 0;
+    if (&++iterator != &iterator || iterator != end(values)) return 0;
+    iterator--;
+    iterator++;
+    if (iterator != end(values) || begin(values) + 7 != end(values)) return 0;
+    if (end(values) + (-7) != begin(values) || begin(values) - (-7) != end(values)) return 0;
+    if (end(values) - 7 != begin(values)) return 0;
+
+    if (count(values, 1) != 1 || count(values, 8) != 0) return 0;
     if (min(values) != *get_value(values, get_first(values))) return 0;
     if (max(values) != *get_value(values, get_last(values))) return 0;
     if (insert(&values, *get_value(values, get_first(values))).inserted) return 0;
@@ -172,6 +192,9 @@ void test_red_black_tree() {
     Red_Black_Tree<Pair> pairs;
     CHECK(insert(&pairs, Pair{.key = 1, .tag = 0}, pair_key_less).inserted);
     const Red_Black_Tree_Insert kept = insert(&pairs, Pair{.key = 1, .tag = 5}, pair_key_less);
+
+    CHECK(count(pairs, {.key = 1, .tag = 42}, pair_key_less) == 1);
+    CHECK(count(pairs, {.key = 2, .tag = 0}, pair_key_less) == 0);
     CHECK(!kept.inserted);
     CHECK(pairs.size == 1);
     destroy(&pairs);

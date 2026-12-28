@@ -4,19 +4,18 @@
 #include <nostd/format.hpp>
 #include <nostd/io.hpp>
 #include <nostd/platform.hpp>
+#include <nostd/process.hpp>
 #include <nostd/source_code_location.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/types.hpp>
-
-#include <stdlib.h>
 
 namespace nostd {
 
 namespace {
 
 void write_location(const Source_Code_Location &location) noexcept {
-    String_View file_name     = location.file != nullptr ? String_View{location.file} : String_View{"?"};
-    String_View function_name = location.function != nullptr ? String_View{location.function} : String_View{"?"};
+    String_View file_name     = location.file != nullptr ? location.file : "?";
+    String_View function_name = location.function != nullptr ? location.function : "?";
 
     char storage[SOURCE_LOCATION_TEXT_CAPACITY] = {};
     Format_Buffer buffer;

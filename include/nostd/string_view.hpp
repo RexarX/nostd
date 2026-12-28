@@ -130,7 +130,7 @@ template <typename T>
 
 template <typename T>
 [[nodiscard]] constexpr Find_Index find_index_from_right(
-        Basic_String_View<T> view,
+        Basic_String_View<Identity<T>> view,
         T needle) noexcept {
     return find_index_from_right(view.data, view.size, needle);
 }
@@ -153,7 +153,12 @@ template <typename T>
     }
 
     for (usize index = 0; index < view.size; index += 1) {
-        if (detail::contains_code_unit(chars, view.data[index])) return {.index = index, .found = true};
+        if (detail::contains_code_unit(chars, view.data[index])) {
+            return {
+                .index = index,
+                .found = true
+            };
+        }
     }
     return {};
 }
@@ -171,7 +176,12 @@ template <typename T>
     usize index = view.size;
     while (index > 0) {
         index -= 1;
-        if (detail::contains_code_unit(chars, view.data[index])) return {.index = index, .found = true};
+        if (detail::contains_code_unit(chars, view.data[index])) {
+            return {
+                .index = index,
+                .found = true
+            };
+        }
     }
     return {};
 }
@@ -194,7 +204,7 @@ template <typename T>
 
 template <typename T>
 [[nodiscard]] constexpr auto split_from_left(
-        Basic_String_View<T> view,
+        Basic_String_View<Identity<T>> view,
         T separator) noexcept -> Basic_String_Split<T> {
     const Find_Index match = find_index(view, separator);
     if (!match.found) return detail::unmatched_left(view);
@@ -213,7 +223,7 @@ template <typename T>
 
 template <typename T>
 [[nodiscard]] constexpr auto split_from_right(
-        Basic_String_View<T> view,
+        Basic_String_View<Identity<T>> view,
         T separator) noexcept -> Basic_String_Split<T> {
     const Find_Index match = find_index_from_right(view, separator);
     if (!match.found) return detail::unmatched_right(view);
@@ -408,7 +418,7 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] constexpr bool begins_with(Basic_String_View<T> view, T prefix) noexcept {
+[[nodiscard]] constexpr bool begins_with(Basic_String_View<Identity<T>> view, T prefix) noexcept {
     NOSTD_ASSERT(view.data != nullptr || view.size == 0);
     return view.size > 0 && view.data[0] == prefix;
 }
@@ -448,7 +458,7 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] constexpr bool ends_with(Basic_String_View<T> view, T suffix) noexcept {
+[[nodiscard]] constexpr bool ends_with(Basic_String_View<Identity<T>> view, T suffix) noexcept {
     NOSTD_ASSERT(view.data != nullptr || view.size == 0);
     return view.size > 0 && view.data[view.size - 1] == suffix;
 }
@@ -512,12 +522,12 @@ template <Is_Character T>
 
     bool found = false;
     while (cursor < close) {
-        const Decoded first = next_code_point(slice(create_slice(pattern.data + cursor, close - cursor), 0));
+        const Decoded first = next_code_point(create_slice(pattern.data + cursor, close - cursor));
         if (first.size == 0 || cursor + first.size > close) break;
         cursor += first.size;
         if (cursor + 1 < close && pattern.data[cursor] == static_cast<T>('-') &&
             pattern.data[cursor + 1] != static_cast<T>(']')) {
-            const Decoded last = next_code_point(slice(create_slice(pattern.data + cursor + 1, close - (cursor + 1)), 0));
+            const Decoded last = next_code_point(create_slice(pattern.data + cursor + 1, close - (cursor + 1)));
             if (last.size == 0) break;
             cursor += 1 + last.size;
             const u32 low  = first.code_point < last.code_point ? first.code_point : last.code_point;
@@ -542,7 +552,7 @@ template <Is_Character T>
     const T lead = pattern.data[pattern_index];
     if (lead == static_cast<T>('*')) return atom;
 
-    const Decoded unit = next_code_point(slice(create_slice(text.data + text_index, text.size - text_index), 0));
+    const Decoded unit = next_code_point(create_slice(text.data + text_index, text.size - text_index));
     if (unit.size == 0) return atom;
 
     if (lead == static_cast<T>('?')) {
@@ -566,7 +576,7 @@ template <Is_Character T>
         return atom;
     }
 
-    const Decoded literal = next_code_point(slice(create_slice(pattern.data + pattern_index, pattern.size - pattern_index), 0));
+    const Decoded literal = next_code_point(create_slice(pattern.data + pattern_index, pattern.size - pattern_index));
     if (literal.size == 0) return atom;
     atom.text    = unit.size;
     atom.pattern = literal.size;
@@ -606,7 +616,7 @@ template <Is_Character T>
         }
 
         if (star_pattern != USIZE_MAX) {
-            const Decoded unit = next_code_point(slice(create_slice(text.data + star_text, text.size - star_text), 0));
+            const Decoded unit = next_code_point(create_slice(text.data + star_text, text.size - star_text));
             if (unit.size == 0 || star_text + unit.size > text.size) return false;
             star_text = star_text + unit.size;
             text_index = star_text;
@@ -622,13 +632,24 @@ template <Is_Character T>
     return pattern_index == pattern.size;
 }
 
+// Extrema compare the stored code units.
+template <typename T>
+[[nodiscard]] constexpr const T &min(Basic_String_View<T> view) noexcept {
+    return min(view.data, view.size);
+}
+
+template <typename T>
+[[nodiscard]] constexpr const T &max(Basic_String_View<T> view) noexcept {
+    return max(view.data, view.size);
+}
+
 template <typename T, typename U>
 [[nodiscard]] constexpr usize count(Basic_String_View<T> view, const U &value) noexcept {
     return count(view.data, view.size, value);
 }
 
 template <typename T>
-[[nodiscard]] constexpr bool contains(Basic_String_View<T> view, T needle) noexcept {
+[[nodiscard]] constexpr bool contains(Basic_String_View<Identity<T>> view, T needle) noexcept {
     return contains(view.data, view.size, needle);
 }
 
@@ -676,12 +697,12 @@ template <typename Char>
 }
 
 template <typename Char>
-constexpr void append(Basic_Format_Buffer<Char> *buffer, Basic_String_View<Char> text) noexcept {
+constexpr void append(Basic_Format_Buffer<Char> *buffer, Basic_String_View<Identity<Char>> text) noexcept {
     append(buffer, text.data, text.size);
 }
 
 template <typename Char>
-constexpr void format_one(Basic_Format_Buffer<Char> *buffer, Basic_String_View<Char> value) noexcept {
+constexpr void format_one(Basic_Format_Buffer<Char> *buffer, Basic_String_View<Identity<Char>> value) noexcept {
     NOSTD_ASSERT(buffer != nullptr);
     append(buffer, value.data, value.size);
 }

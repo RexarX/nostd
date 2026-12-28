@@ -1,8 +1,11 @@
 #include <nostd/filesystem.hpp>
 
+#include <nostd/sleep.hpp>
+#include <nostd/time.hpp>
 #include <nostd/types.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
+#include <nostd/mem/temporary_storage.hpp>
 
 #include "check.hpp"
 
@@ -100,6 +103,86 @@ Visit_Result skip_visit(const Directory_Entry &entry, void *user) noexcept {
     return Visit_Result::CONTINUE;
 }
 
+struct Watch_Events {
+    bool added       = false;
+    bool modified    = false;
+    bool moved_from  = false;
+    bool moved_to    = false;
+    bool removed     = false;
+    bool new_folder  = false;
+    bool nested_file = false;
+};
+
+void record_change(const File_Change &change, void *user) noexcept {
+    auto *events = static_cast<Watch_Events *>(user);
+    CHECK(is_absolute_path(change.path));
+    const String_View name = get_file_name(change.path);
+    using enum File_Change_Event;
+    if (name == "тест.txt") {
+        if (change.event == ADDED) events->added = true;
+        if (change.event == MODIFIED) events->modified = true;
+        if (change.event == MOVED_FROM || change.event == REMOVED) events->moved_from = true;
+    }
+    if (name == "renamed.txt") {
+        if (change.event == MOVED_TO || change.event == ADDED) events->moved_to = true;
+        if (change.event == REMOVED) events->removed = true;
+    }
+    if (name == "new_folder" && change.event == ADDED) events->new_folder = true;
+    if (name == "nested.txt" && change.event == ADDED) events->nested_file = true;
+}
+
+bool wait_for_change(File_Watcher *watcher, Watch_Events *events, bool Watch_Events::*field) noexcept {
+    const auto deadline = now_monotonic() + milliseconds(2000);
+    while (!(events->*field)) {
+        if (process_changes(watcher, record_change, events) != File_Error::NONE) return false;
+        if (events->*field) return true;
+        if (now_monotonic() >= deadline) return false;
+        sleep_for(milliseconds(1));
+    }
+    return true;
+}
+
+void check_watcher(String_View root) {
+    NOSTD_TEMPORARY_SCOPE();
+    File_Watcher watcher;
+    File_Watcher shallow;
+    init(&watcher);
+    init(&shallow, TEMPORARY_ALLOCATOR);
+    CHECK(add_directory(&watcher, "") == File_Error::INVALID_PATH);
+    CHECK(add_directory(&watcher, "nostd_test_files/missing") == File_Error::NOT_FOUND);
+    CHECK(add_directory(&watcher, root) == File_Error::NONE);
+    CHECK(add_directory(&watcher, root) == File_Error::ALREADY_EXISTS);
+    CHECK(add_directory(&shallow, root, false) == File_Error::NONE);
+    CHECK(add_directory(&shallow, "nostd_test_files/a", false) == File_Error::NONE);
+
+    Watch_Events events;
+    CHECK(process_changes(&watcher, record_change, &events) == File_Error::NONE);
+    const String_View path  = "nostd_test_files/a/b/тест.txt";
+    const String_View moved = "nostd_test_files/a/b/renamed.txt";
+    CHECK(write_entire_file(path, "first") == File_Error::NONE);
+    CHECK(wait_for_change(&watcher, &events, &Watch_Events::added));
+    CHECK(add_directory(&watcher, path) == File_Error::NOT_A_DIRECTORY);
+    events.modified = false;
+    CHECK(write_entire_file(path, "second") == File_Error::NONE);
+    CHECK(wait_for_change(&watcher, &events, &Watch_Events::modified));
+    CHECK(move_path(path, moved) == File_Error::NONE);
+    CHECK(wait_for_change(&watcher, &events, &Watch_Events::moved_from));
+    CHECK(wait_for_change(&watcher, &events, &Watch_Events::moved_to));
+    CHECK(delete_file(moved) == File_Error::NONE);
+    CHECK(wait_for_change(&watcher, &events, &Watch_Events::removed));
+
+    Watch_Events direct;
+    CHECK(make_directory("nostd_test_files/new_folder") == File_Error::NONE);
+    CHECK(wait_for_change(&shallow, &direct, &Watch_Events::new_folder));
+    CHECK(!direct.added && !direct.modified && !direct.moved_to && !direct.removed);
+    CHECK(wait_for_change(&watcher, &events, &Watch_Events::new_folder));
+    CHECK(write_entire_file("nostd_test_files/new_folder/nested.txt", "a") == File_Error::NONE);
+    CHECK(wait_for_change(&watcher, &events, &Watch_Events::nested_file));
+    destroy(&watcher);
+    destroy(&shallow);
+    CHECK(delete_directory_recursive("nostd_test_files/new_folder") == File_Error::NONE);
+}
+
 } // namespace
 
 void test_filesystem() {
@@ -120,6 +203,7 @@ void test_filesystem() {
     CHECK(make_directory(root) == File_Error::NONE);
     CHECK(make_directory_recursive("nostd_test_files/a/b") == File_Error::NONE);
     CHECK(is_directory("nostd_test_files/a/b"));
+    check_watcher(root);
 
     String hello = join_paths(root, "hello.txt");
     const u8 greeting[] = {'h', 'e', 'l', 'l', 'o'};

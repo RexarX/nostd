@@ -68,7 +68,7 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr u64 hash_queue(const Queue<T> &queue) noexcept {
     if (queue.size == 0 || queue.size <= queue.capacity - queue.head) {
         const T *data = queue.size == 0 ? nullptr : queue.data + queue.head;
-        return hash_range(Slice{data, queue.size});
+        return hash_range(data, queue.size);
     }
 
     const usize tail   = queue.capacity - queue.head;
@@ -279,6 +279,14 @@ constexpr void shrink_to_fit(Queue<T> *queue) noexcept {
 }
 
 template <Is_Trivial_Value T>
+constexpr void fill(Queue<T> *queue, const T &value) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    for (usize index = 0; index < queue->size; index += 1) {
+        (*queue)[index] = value;
+    }
+}
+
+template <Is_Trivial_Value T>
 constexpr void push(Queue<T> *queue, const T &value) noexcept {
     NOSTD_ASSERT(queue != nullptr);
 
@@ -320,7 +328,10 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto try_pop(Queue<T> *queue) noexcept -> Queue_Pop_Result<T> {
     NOSTD_ASSERT(queue != nullptr);
     if (queue->size == 0) return {};
-    return {.value = pop(queue), .popped = true};
+    return {
+        .value = pop(queue),
+        .popped = true
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -439,7 +450,12 @@ template <Is_Trivial_Value T, typename U>
     NOSTD_ASSERT(queue.data != nullptr || queue.size == 0);
 
     for (usize index = 0; index < queue.size; index += 1) {
-        if (Default_Equal{}(detail::queue_at(queue, index), needle)) return {.index = index, .found = true};
+        if (Default_Equal{}(detail::queue_at(queue, index), needle)) {
+            return {
+                .index = index,
+                .found = true
+            };
+        }
     }
     return {};
 }

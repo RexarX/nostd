@@ -388,7 +388,12 @@ struct Type_Layout {
 // Keep completeness in the template arguments so both layouts can coexist.
 template <typename T, bool Has_Layout = Is_Type_Info_Object<T> && requires { sizeof(T); alignof(T); }>
 [[nodiscard]] consteval Type_Layout get_type_layout() noexcept {
-    if constexpr (Has_Layout) return {.size = sizeof(T), .alignment = alignof(T)};
+    if constexpr (Has_Layout) {
+        return {
+            .size = sizeof(T),
+            .alignment = alignof(T)
+        };
+    }
     return {};
 }
 
@@ -411,7 +416,7 @@ struct Type_Index {
     // keeps them.
     template <typename T>
         requires (!Is_Same<Remove_CV_Type<T>, Type_Index> && !Is_Same<Remove_CV_Type<T>, Type_Info>)
-    constexpr Type_Index(const T &/*value*/) noexcept
+    explicit constexpr Type_Index(const T &/*value*/) noexcept
             : hash(detail::compute_type_hash<Remove_CV_Type<T>>()) {}
 };
 
@@ -471,7 +476,7 @@ template <typename T>
 
 template <typename T>
 [[nodiscard]] constexpr Type_Index create_type_index(const T &value) noexcept {
-    return value;
+    return Type_Index{value};
 }
 
 [[nodiscard]] constexpr Type_Index create_type_index(const Type_Info *info) noexcept {

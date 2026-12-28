@@ -1,14 +1,13 @@
 #include <nostd/thread_pool.hpp>
 
 #include <nostd/atomic.hpp>
+#include <nostd/process.hpp>
 #include <nostd/sync.hpp>
 #include <nostd/thread.hpp>
 #include <nostd/time.hpp>
 #include <nostd/types.hpp>
 
 #include "check.hpp"
-
-#include <stdlib.h>
 
 using namespace nostd;
 
@@ -58,7 +57,7 @@ struct Ordered_Work {
 void record_work_order(void *data) noexcept {
     auto *work   = static_cast<Ordered_Work *>(data);
     auto *order = work->order;
-    if (order->count == ORDER_BATCH_SIZE) ::abort();
+    if (order->count == ORDER_BATCH_SIZE) nostd::abort();
     order->order[order->count] = work->index;
     order->count += 1;
 }
@@ -66,13 +65,13 @@ void record_work_order(void *data) noexcept {
 void submit_ordered_items(void *data) noexcept {
     auto *order = static_cast<Work_Order *>(data);
     for (const auto &work : order->items) {
-        if (!submit_untracked(order->pool, work)) ::abort();
+        if (!submit_untracked(order->pool, work)) nostd::abort();
     }
 }
 
 void test_local_work_order() {
     Thread_Pool pool;
-    if (!init(&pool, 1)) ::abort();
+    if (!init(&pool, 1)) nostd::abort();
     Work_Order order = {.pool = &pool};
     Ordered_Work items[ORDER_BATCH_SIZE] = {};
     for (usize index = 0; index < ORDER_BATCH_SIZE; index += 1) {
@@ -82,7 +81,7 @@ void test_local_work_order() {
     const Work root = {.proc = submit_ordered_items, .data = &order};
     for (usize round = 0; round < 12; round += 1) {
         order.count = 0;
-        if (!submit_untracked(&pool, root)) ::abort();
+        if (!submit_untracked(&pool, root)) nostd::abort();
         wait_for_idle(&pool);
         CHECK(order.count == ORDER_BATCH_SIZE);
         for (usize index = 0; index < ORDER_BATCH_SIZE; index += 1) {
@@ -129,7 +128,7 @@ void wait_for_work(void *data) noexcept {
 
 void test_work_handles() {
     Thread_Pool pool;
-    if (!init(&pool, 1)) ::abort();
+    if (!init(&pool, 1)) nostd::abort();
     CHECK(get_worker_count(pool) == 1);
     CHECK(get_status(pool) == Thread_Pool_Status::IDLE);
     CHECK(is_idle(pool));
@@ -139,14 +138,14 @@ void test_work_handles() {
     init(&blocker.entered);
     init(&blocker.release);
     const Work_Handle running = submit(&pool, {.proc = run_blocking_work, .data = &blocker});
-    if (!is_valid(pool, running)) ::abort();
+    if (!is_valid(pool, running)) nostd::abort();
     wait(&blocker.entered);
     CHECK(get_work_status(pool, running) == Work_Status::RUNNING);
     CHECK(!cancel(pool, running));
 
     Work_Test work;
     const Work_Handle pending = submit(&pool, {.proc = count_work, .data = &work});
-    if (!is_valid(pool, pending)) ::abort();
+    if (!is_valid(pool, pending)) nostd::abort();
     CHECK(get_work_status(pool, pending) == Work_Status::QUEUED);
     CHECK(get_pending_work_count(pool) == 2);
     CHECK(get_status(pool) == Thread_Pool_Status::RUNNING);
@@ -176,7 +175,7 @@ void test_work_handles() {
         {.pool = &pool, .handle = running, .ready = &ready}
     };
     for (usize index = 0; index < 2; index += 1) {
-        if (!init(&threads[index], wait_for_work, &waiters[index])) ::abort();
+        if (!init(&threads[index], wait_for_work, &waiters[index])) nostd::abort();
     }
     wait(&ready);
     wait(&ready);
@@ -197,7 +196,7 @@ void test_work_handles() {
     // Reinitializing the pool also leaves its old handles invalid.
     blocker.completed = false;
     const Work unrelated = {.proc = run_blocking_work, .data = &blocker};
-    if (!init(&pool, 2) || !submit_untracked(&pool, unrelated)) ::abort();
+    if (!init(&pool, 2) || !submit_untracked(&pool, unrelated)) nostd::abort();
     CHECK(!is_valid(pool, pending));
     CHECK(wait(pool, pending) == Work_Status::EMPTY);
     wait(&blocker.entered);
@@ -224,7 +223,7 @@ struct Stop_Test {
 void run_until_stopped(void *data) noexcept {
     auto *test = static_cast<Stop_Test *>(data);
     const Work_Handle queued = submit(test->pool, test->local);
-    if (!is_valid(*test->pool, queued)) ::abort();
+    if (!is_valid(*test->pool, queued)) nostd::abort();
     signal(&test->entered);
     const Monotonic_Time deadline = now_monotonic() + seconds(2);
     while (now_monotonic() < deadline) {
@@ -242,16 +241,16 @@ void run_until_stopped(void *data) noexcept {
 void test_stop() {
     Thread_Pool pool;
     CHECK(get_status(pool) == Thread_Pool_Status::IDLE);
-    if (!init(&pool, 1)) ::abort();
+    if (!init(&pool, 1)) nostd::abort();
     Work_Test local;
     Work_Test external;
     Stop_Test test{.pool = &pool, .local = {.proc = count_work, .data = &local}, .entered = {}};
     init(&test.entered);
     const Work_Handle running = submit(&pool, {.proc = run_until_stopped, .data = &test});
-    if (!is_valid(pool, running)) ::abort();
+    if (!is_valid(pool, running)) nostd::abort();
     wait(&test.entered);
     const Work outside{.proc = count_work, .data = &external};
-    if (!submit_untracked(&pool, outside)) ::abort();
+    if (!submit_untracked(&pool, outside)) nostd::abort();
     stop(&pool);
     CHECK(test.queued_canceled);
     CHECK(test.status == Thread_Pool_Status::STOPPING);
@@ -301,7 +300,7 @@ void test_thread_pool() {
     }
 
     // One worker forces the local ring to overflow before it can drain.
-    if (!init(&pool, 1)) ::abort();
+    if (!init(&pool, 1)) nostd::abort();
     CHECK(submit_untracked(&pool, roots[0]));
     destroy(&pool);
     CHECK(bursts[0].accepted);
@@ -310,7 +309,7 @@ void test_thread_pool() {
         CHECK(work.hits == 1);
     }
 
-    if (!init(&pool, 4)) ::abort();
+    if (!init(&pool, 4)) nostd::abort();
     Steal_Test steal_test = {
         .pool  = &pool,
         .child = {.proc = run_stolen_work, .data = &steal_test},
@@ -328,7 +327,7 @@ void test_thread_pool() {
     }
     for (usize index = 0; index < 2; index += 1) {
         CHECK(submit_untracked(&pool, roots[index]));
-        if (!init(&producers[index], submit_burst, &bursts[2 + index])) ::abort();
+        if (!init(&producers[index], submit_burst, &bursts[2 + index])) nostd::abort();
     }
     for (auto &producer : producers) {
         join(&producer);

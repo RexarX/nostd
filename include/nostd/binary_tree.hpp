@@ -242,6 +242,16 @@ constexpr void shrink_to_fit(Binary_Tree<T> *tree) noexcept {
     shrink_to_fit(&tree->nodes);
 }
 
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr void fill(Binary_Tree<T> *tree, const T &value, const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    if (tree->size == 0) return;
+    // A search tree cannot retain duplicate copies of the filled value.
+    clear(tree);
+    if (!insert(tree, value, less).inserted) NOSTD_PANIC("Binary tree fill failed!");
+}
+
 template <Is_Trivial_Value T, typename Less>
     requires Is_Less_Function<Less, T>
 [[nodiscard]] constexpr Binary_Tree_Insert insert(Binary_Tree<T> *tree, const T &value, const Less &less) noexcept {
@@ -257,7 +267,10 @@ template <Is_Trivial_Value T, typename Less>
         nodes[index].parent = 0;
         tree->root = index;
         tree->size += 1;
-        return {.node = index, .inserted = true};
+        return {
+            .node = index,
+            .inserted = true
+        };
     }
 
     u32 parent = 0;
@@ -273,7 +286,10 @@ template <Is_Trivial_Value T, typename Less>
             left_side = false;
             current = tree->nodes.data[current].right;
         } else {
-            return {.node = current, .inserted = false};
+            return {
+                .node = current,
+                .inserted = false
+            };
         }
     }
 
@@ -286,7 +302,10 @@ template <Is_Trivial_Value T, typename Less>
     if (left_side) nodes[parent].left = index;
     else           nodes[parent].right = index;
     tree->size += 1;
-    return {.node = index, .inserted = true};
+    return {
+        .node = index,
+        .inserted = true
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -346,55 +365,99 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-constexpr Binary_Tree_Iterator<T> &operator++(Binary_Tree_Iterator<T> &iterator) noexcept {
+constexpr auto operator++(Binary_Tree_Iterator<T> &iterator) noexcept -> Binary_Tree_Iterator<T> & {
+    NOSTD_ASSERT(iterator.tree != nullptr && iterator.index != 0);
     iterator.index = detail::get_successor(*iterator.tree, iterator.index);
     return iterator;
 }
 
 template <Is_Trivial_Value T>
-constexpr Binary_Tree_Iterator<T> &operator--(Binary_Tree_Iterator<T> &iterator) noexcept {
-    iterator.index = iterator.index == 0 ? detail::get_rightmost(*iterator.tree, iterator.tree->root)
-                                         : detail::get_predecessor(*iterator.tree, iterator.index);
-    return iterator;
-}
-
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr Binary_Tree_Iterator<T> operator++(Binary_Tree_Iterator<T> &iterator, int) noexcept {
-    const Binary_Tree_Iterator<T> previous = iterator;
+constexpr auto operator++(Binary_Tree_Iterator<T> &iterator, int) noexcept -> Binary_Tree_Iterator<T> {
+    auto previous = iterator;
     ++iterator;
     return previous;
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr Binary_Tree_Iterator<T> operator+(Binary_Tree_Iterator<T> iterator, ssize offset) noexcept {
-    if (offset >= 0) {
-        for (usize index = 0; index < static_cast<usize>(offset); index += 1) ++iterator;
-    } else {
-        for (usize index = 0, count = static_cast<usize>(-(offset + 1)) + 1; index < count; index += 1) --iterator;
+constexpr auto operator--(Binary_Tree_Iterator<T> &iterator) noexcept -> Binary_Tree_Iterator<T> & {
+    NOSTD_ASSERT(iterator.tree != nullptr);
+    iterator.index = iterator.index == 0 ? detail::get_rightmost(*iterator.tree, iterator.tree->root)
+                                         : detail::get_predecessor(*iterator.tree, iterator.index);
+    NOSTD_ASSERT(iterator.index != 0);
+    return iterator;
+}
+
+template <Is_Trivial_Value T>
+constexpr auto operator--(Binary_Tree_Iterator<T> &iterator, int) noexcept -> Binary_Tree_Iterator<T> {
+    auto previous = iterator;
+    --iterator;
+    return previous;
+}
+
+template <Is_Trivial_Value T>
+constexpr auto operator+=(
+        Binary_Tree_Iterator<T> &iterator,
+        ssize offset) noexcept -> Binary_Tree_Iterator<T> & {
+    while (offset > 0) {
+        ++iterator;
+        offset -= 1;
+    }
+    while (offset < 0) {
+        --iterator;
+        offset += 1;
     }
     return iterator;
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr Binary_Tree_Iterator<T> operator-(Binary_Tree_Iterator<T> iterator, ssize offset) noexcept {
-    if (offset >= 0) {
-        for (usize index = 0; index < static_cast<usize>(offset); index += 1) --iterator;
-    } else {
-        for (usize index = 0, count = static_cast<usize>(-(offset + 1)) + 1; index < count; index += 1) ++iterator;
+constexpr auto operator-=(
+        Binary_Tree_Iterator<T> &iterator,
+        ssize offset) noexcept -> Binary_Tree_Iterator<T> & {
+    while (offset > 0) {
+        --iterator;
+        offset -= 1;
     }
+    while (offset < 0) {
+        ++iterator;
+        offset += 1;
+    }
+    return iterator;
+}
+
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr auto operator+(
+        Binary_Tree_Iterator<T> iterator,
+        ssize offset) noexcept -> Binary_Tree_Iterator<T> {
+    iterator += offset;
+    return iterator;
+}
+
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr auto operator-(
+        Binary_Tree_Iterator<T> iterator,
+        ssize offset) noexcept -> Binary_Tree_Iterator<T> {
+    iterator -= offset;
     return iterator;
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr const T &operator*(const Binary_Tree_Iterator<T> &iterator) noexcept {
+    NOSTD_ASSERT(iterator.tree != nullptr && iterator.index != 0);
     return iterator.tree->nodes.data[iterator.index].value;
+}
+
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool operator==(
+        const Binary_Tree_Iterator<T> &left,
+        const Binary_Tree_Iterator<T> &right) noexcept {
+    return left.tree == right.tree && left.index == right.index;
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr bool operator!=(
         const Binary_Tree_Iterator<T> &left,
         const Binary_Tree_Iterator<T> &right) noexcept {
-    return left.index != right.index;
+    return !(left == right);
 }
 
 template <Is_Trivial_Value T>
@@ -415,6 +478,12 @@ template <Is_Trivial_Value T>
         NOSTD_PANIC("max() expects a non-empty range!");
     }
     return *get_value(tree, node);
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+[[nodiscard]] constexpr usize count(const Binary_Tree<T> &tree, const Identity<T> &value, const Less &less = {}) noexcept {
+    return contains(tree, value, less) ? 1 : 0;
 }
 
 template <Is_Trivial_Value T, typename U>
@@ -572,7 +641,10 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto begin(const Binary_Tree<T> &tree) noexcept -> Binary_Tree_Iterator<T> {
-    return {.tree = &tree, .index = get_first(tree)};
+    return {
+        .tree = &tree,
+        .index = get_first(tree)
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -617,5 +689,7 @@ template <Is_Trivial_Value T>
         return result;
     }
 }
+
+
 
 } // namespace nostd

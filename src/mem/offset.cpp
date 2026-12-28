@@ -299,7 +299,10 @@ Offset_Allocation allocate(Offset *offset, u32 size) noexcept {
         node->neighbor_next            = new_index;
     }
 
-    return {.offset = node->data_offset, .metadata = node_index};
+    return {
+        .offset = node->data_offset,
+        .metadata = node_index
+    };
 }
 
 void free(Offset *offset, Offset_Allocation allocation) noexcept {
@@ -367,6 +370,7 @@ Offset_Report get_report(const Offset &offset) noexcept {
     if (offset.free_offset == 0 || offset.storage == nullptr) [[unlikely]] {
         return report;
     }
+
     report.free_bytes = offset.free_bytes;
     if (offset.used_bins_top != 0) {
         const u32 top_bin  = 31u - count_leading_zeros(offset.used_bins_top);
@@ -381,6 +385,7 @@ Offset_Report_Full get_full_report(const Offset &offset) noexcept {
     if (offset.storage == nullptr) [[unlikely]] {
         return report;
     }
+
     const Node *nodes = get_nodes(&offset);
     for (u32 index = 0; index < OFFSET_LEAF_BIN_COUNT; index += 1) {
         u32 count      = 0;

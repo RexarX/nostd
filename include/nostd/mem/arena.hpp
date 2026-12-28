@@ -87,12 +87,17 @@ NOSTD_API void rewind(Arena *arena, Arena_Mark mark) noexcept;
 
 [[nodiscard]] constexpr Allocator to_allocator(Arena *arena) noexcept {
     NOSTD_ASSERT(arena != nullptr);
-    return {.proc = arena_allocator_proc, .data = arena};
+    return {
+        .proc = arena_allocator_proc,
+        .data = arena
+    };
 }
 
 [[nodiscard]] constexpr Arena_Mark get_mark(const Arena &arena) noexcept {
     return {
-        .block = arena.head, .ptr = arena.ptr, .retired_bytes = arena.retired_bytes
+        .block = arena.head,
+        .ptr = arena.ptr,
+        .retired_bytes = arena.retired_bytes
     };
 }
 
@@ -103,9 +108,9 @@ NOSTD_API void rewind(Arena *arena, Arena_Mark mark) noexcept;
 
 // Rewinds `arena` to its position at this line when the enclosing scope ends.
 #define NOSTD_ARENA_SCOPE(arena) NOSTD_ARENA_SCOPE_IMPL(arena, __LINE__)
-#define NOSTD_ARENA_SCOPE_IMPL(arena, id)                                                     \
-    auto *const NOSTD_CONCAT(_nostd_arena_, id) = (arena);                                    \
-    NOSTD_ASSERT(NOSTD_CONCAT(_nostd_arena_, id) != nullptr);                                 \
-    const auto NOSTD_CONCAT(_nostd_arena_mark_, id) =                                         \
-            ::nostd::get_mark(*NOSTD_CONCAT(_nostd_arena_, id));                              \
+#define NOSTD_ARENA_SCOPE_IMPL(arena, id)                                                             \
+    auto *const NOSTD_CONCAT(_nostd_arena_, id) = (arena);                                            \
+    NOSTD_ASSERT(NOSTD_CONCAT(_nostd_arena_, id) != nullptr);                                         \
+    const auto NOSTD_CONCAT(_nostd_arena_mark_, id) =                                                 \
+            ::nostd::get_mark(*NOSTD_CONCAT(_nostd_arena_, id));                                      \
     defer { ::nostd::rewind(NOSTD_CONCAT(_nostd_arena_, id), NOSTD_CONCAT(_nostd_arena_mark_, id)); }

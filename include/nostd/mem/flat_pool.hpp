@@ -64,7 +64,10 @@ NOSTD_API void rewind(Flat_Pool *pool, Flat_Pool_Mark mark) noexcept;
 
 [[nodiscard]] constexpr Allocator to_allocator(Flat_Pool *pool) noexcept {
     NOSTD_ASSERT(pool != nullptr);
-    return {.proc = flat_pool_allocator_proc, .data = pool};
+    return {
+        .proc = flat_pool_allocator_proc,
+        .data = pool
+    };
 }
 
 [[nodiscard]] constexpr Flat_Pool_Mark get_mark(const Flat_Pool &pool) noexcept {

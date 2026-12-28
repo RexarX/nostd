@@ -80,6 +80,7 @@ set(NOSTD_HEADERS
     include/nostd/binary_tree.hpp
     include/nostd/bit.hpp
     include/nostd/bit_set.hpp
+    include/nostd/bucket_array.hpp
     include/nostd/chars.hpp
     include/nostd/checked.hpp
     include/nostd/compiler.hpp
@@ -107,9 +108,11 @@ set(NOSTD_HEADERS
     include/nostd/platform.hpp
     include/nostd/posix.hpp
     include/nostd/print.hpp
+    include/nostd/process.hpp
     include/nostd/queue.hpp
     include/nostd/random.hpp
     include/nostd/red_black_tree.hpp
+    include/nostd/relative_pointer.hpp
     include/nostd/reflection.hpp
     include/nostd/slice.hpp
     include/nostd/sleep.hpp
@@ -147,6 +150,7 @@ set(NOSTD_SOURCES
     src/thread_pool.cpp
     src/panic.cpp
     src/print.cpp
+    src/process.cpp
     src/random.cpp
     src/sleep.cpp
     src/spin_lock.cpp
@@ -160,6 +164,7 @@ if(WIN32)
       src/windows/filesystem.cpp
       src/windows/filesystem.hpp
       src/windows/io.cpp
+      src/windows/process.cpp
       src/windows/sleep.cpp
       src/windows/sleep.hpp
       src/windows/stack_trace.cpp
@@ -175,6 +180,7 @@ else()
       src/posix/filesystem.cpp
       src/posix/filesystem.hpp
       src/posix/io.cpp
+      src/posix/process.cpp
       src/posix/sleep.cpp
       src/posix/sleep.hpp
       src/posix/stack_trace.cpp

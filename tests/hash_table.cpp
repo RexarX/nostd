@@ -4,6 +4,7 @@
 #include <nostd/chars.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/meta.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/mem/allocator.hpp>
@@ -100,6 +101,29 @@ constexpr int comptime_hash_table() noexcept {
     if (status == 1 && (is_empty(values) || min(values) != 1 || max(values) != 3 || count(values, 2) != 1)) status = 3;
     if (status == 1 && (count(values, 9) != 0 || is_sorted(values))) status = 4;
     if (status == 1 && to_string_view(format<64>("%", values)) != "{2: 20, 1: 10, 3: 30}") status = 5;
+
+    const auto &view = values;
+    auto iterator   = begin(view);
+    static_assert(Is_Same<decltype(*iterator), const Hash_Table_Entry<int, int> &>);
+    const auto mutable_iterator = begin(values);
+    (*mutable_iterator).value = 21;
+    if (*find(values, 2) != 21) status = 20;
+    (*mutable_iterator).value = 20;
+    if (&(iterator += 3) != &iterator || iterator != end(view)) status = 20;
+    if (&(iterator -= 3) != &iterator || iterator != begin(view)) status = 20;
+    iterator -= -3;
+    if (iterator != end(view)) status = 20;
+    iterator += -3;
+    if (iterator != begin(view)) status = 20;
+    if ((*iterator++).key != 2 || (*iterator).key != 1) status = 20;
+    if (&--iterator != &iterator || iterator != begin(view)) status = 20;
+    iterator = end(view);
+    if (iterator-- != end(view) || (*(end(view) - 1)).key != 3 || iterator != end(view) - 1) status = 20;
+    if (&++iterator != &iterator || iterator != end(view)) status = 20;
+    iterator--;
+    iterator++;
+    if (iterator != end(view) || begin(view) + 3 != end(view)) status = 20;
+    if (end(view) + (-3) != begin(view) || begin(view) - (-3) != end(view)) status = 20;
 
     int key_sum   = 0;
     int value_sum = 0;
@@ -322,14 +346,14 @@ void test_hash_table() {
     destroy(&narrow);
 
     Hash_Table<String_View, int, Case_Insensitive_Hash, Case_Insensitive_Equal> names;
-    add(&names, String_View{"Hello"}, 1);
-    CHECK(contains(names, String_View{"HELLO"}));
-    CHECK(*find(names, String_View{"hello"}) == 1);
-    CHECK(count(names, String_View{"Hello"}) == 1);
-    CHECK(count(names, String_View{"HELLO"}) == 0);
-    set(&names, String_View{"HELLO"}, 2);
+    add(&names, "Hello", 1);
+    CHECK(contains(names, "HELLO"));
+    CHECK(*find(names, "hello") == 1);
+    CHECK(count(names, "Hello") == 1);
+    CHECK(count(names, "HELLO") == 0);
+    set(&names, "HELLO", 2);
     CHECK(names.entries.size == 1);
-    CHECK(*find(names, String_View{"Hello"}) == 2);
+    CHECK(*find(names, "Hello") == 2);
     CHECK(is_valid(names));
     destroy(&names);
 
@@ -398,7 +422,7 @@ void test_hash_table() {
     destroy(&wide_keys);
 
     Hash_Table<String_View, int> words;
-    add(&words, String_View{"hello"}, 1);
+    add(&words, "hello", 1);
     CHECK(contains(words, "hello"));
     CHECK(*find(words, "hello") == 1);
     CHECK(remove(&words, "hello").removed);
@@ -429,4 +453,11 @@ void test_hash_table() {
         destroy(&temporary);
     }
     destroy_temporary_storage();
+
+    Hash_Table<int, int> filled;
+    add(&filled, 1, 10);
+    add(&filled, 2, 20);
+    fill(&filled, 9);
+    CHECK(filled.entries.size == 2 && *find(filled, 1) == 9 && *find(filled, 2) == 9);
+    destroy(&filled);
 }

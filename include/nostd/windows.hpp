@@ -51,6 +51,26 @@ inline const auto INVALID_HANDLE = reinterpret_cast<Handle>(~uptr{0});
 // CreateDirectory fails past this unless the path has the \\?\ prefix.
 inline constexpr usize LONG_PATH = 248;
 
+// CreateProcessW counts UTF-16 units including the trailing NUL.
+inline constexpr usize MAX_COMMAND_LINE_UNITS = 32767;
+
+// get_last_error() codes. The Windows SDK supplies these names as macros.
+#ifndef ERROR_NO_MORE_FILES
+inline constexpr Dword ERROR_NO_MORE_FILES = 18;
+#endif
+#ifndef ERROR_HANDLE_EOF
+inline constexpr Dword ERROR_HANDLE_EOF = 38;
+#endif
+#ifndef ERROR_BROKEN_PIPE
+inline constexpr Dword ERROR_BROKEN_PIPE = 109;
+#endif
+#ifndef ERROR_IO_INCOMPLETE
+inline constexpr Dword ERROR_IO_INCOMPLETE = 996;
+#endif
+#ifndef ERROR_NOTIFY_ENUM_DIR
+inline constexpr Dword ERROR_NOTIFY_ENUM_DIR = 1022;
+#endif
+
 struct File_Time {
     Dword low  = 0;
     Dword high = 0;

@@ -11,6 +11,10 @@ namespace nostd::windows {
 // `name` views temporary storage and dies when read_directory returns.
 using Directory_Callback = void (*)(String_View name, File_Type type, void *user) noexcept;
 
+[[nodiscard]] File_Error start_watch(File_Watch *watch) noexcept;
+void stop_watch(File_Watch *watch) noexcept;
+[[nodiscard]] File_Error poll_watch(File_Watch *watch, File_Change_Callback callback, void *user) noexcept;
+
 [[nodiscard]] File_Error open_file(File *file, String_View path, File_Mode mode, bool sequential) noexcept;
 void close_file(const File &file) noexcept;
 [[nodiscard]] File_Error read_file(File *file, void *data, usize bytes, usize *bytes_read) noexcept;

@@ -18,6 +18,7 @@ set(NOSTD_TESTS
     binary_tree.cpp
     bit.cpp
     bit_set.cpp
+    bucket_array.cpp
     chars.cpp
     check.hpp
     checked.cpp
@@ -40,9 +41,11 @@ set(NOSTD_TESTS
     parse.cpp
     posix.cpp
     print.cpp
+    process.cpp
     queue.cpp
     random.cpp
     red_black_tree.cpp
+    relative_pointer.cpp
     slice.cpp
     sleep.cpp
     sort.cpp

@@ -32,8 +32,8 @@ bool default_assertion_handler(
         write_stderr("\n");
     }
 
-    auto file_name     = location.file != nullptr ? String_View{location.file} : String_View{"?"};
-    auto function_name = location.function != nullptr ? String_View{location.function} : String_View{"?"};
+    String_View file_name     = location.file != nullptr ? location.file : "?";
+    String_View function_name = location.function != nullptr ? location.function : "?";
     char storage[SOURCE_LOCATION_TEXT_CAPACITY] = {};
     Format_Buffer buffer;
     init(&buffer, storage, SOURCE_LOCATION_TEXT_CAPACITY);

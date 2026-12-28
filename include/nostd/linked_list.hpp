@@ -125,7 +125,7 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-constexpr void write_list_values(Linked_List<T> *list, Slice<const T> values) noexcept {
+constexpr void write_list_values(Linked_List<T> *list, Slice<const Identity<T>> values) noexcept {
     u32 node = list->nodes.data[0].next;
     for (usize index = 0; index < values.size; index += 1) {
         list->nodes.data[node].value = values.data[index];
@@ -202,6 +202,15 @@ template <Is_Trivial_Value T>
 constexpr void shrink_to_fit(Linked_List<T> *list) noexcept {
     NOSTD_ASSERT(list != nullptr);
     shrink_to_fit(&list->nodes);
+}
+
+template <Is_Trivial_Value T>
+constexpr void fill(Linked_List<T> *list, const T &value) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (list->size == 0) return;
+    for (u32 node = list->nodes[0].next; node != 0; node = list->nodes[node].next) {
+        list->nodes[node].value = value;
+    }
 }
 
 template <Is_Trivial_Value T>
@@ -291,7 +300,10 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto try_pop_first(Linked_List<T> *list) noexcept -> Linked_List_Pop_Result<T> {
     NOSTD_ASSERT(list != nullptr);
     if (list->size == 0) return {};
-    return {.value = pop_first(list), .popped = true};
+    return {
+        .value = pop_first(list),
+        .popped = true
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -312,7 +324,10 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto try_pop_last(Linked_List<T> *list) noexcept -> Linked_List_Pop_Result<T> {
     NOSTD_ASSERT(list != nullptr);
     if (list->size == 0) return {};
-    return {.value = pop_last(list), .popped = true};
+    return {
+        .value = pop_last(list),
+        .popped = true
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -364,54 +379,98 @@ template <Is_Trivial_Value T, typename U>
 }
 
 template <typename Node>
-constexpr Linked_List_Iterator<Node> &operator++(Linked_List_Iterator<Node> &iterator) noexcept {
+constexpr auto operator++(Linked_List_Iterator<Node> &iterator) noexcept -> Linked_List_Iterator<Node> & {
+    NOSTD_ASSERT(iterator.nodes != nullptr && iterator.index != 0);
     iterator.index = iterator.nodes[iterator.index].next;
     return iterator;
 }
 
 template <typename Node>
-constexpr Linked_List_Iterator<Node> &operator--(Linked_List_Iterator<Node> &iterator) noexcept {
+constexpr auto operator--(Linked_List_Iterator<Node> &iterator) noexcept -> Linked_List_Iterator<Node> & {
+    NOSTD_ASSERT(iterator.nodes != nullptr);
     iterator.index = iterator.nodes[iterator.index].previous;
+    NOSTD_ASSERT(iterator.index != 0);
     return iterator;
 }
 
 template <typename Node>
-[[nodiscard]] constexpr Linked_List_Iterator<Node> operator++(Linked_List_Iterator<Node> &iterator, int) noexcept {
-    const Linked_List_Iterator<Node> previous = iterator;
+constexpr auto operator++(Linked_List_Iterator<Node> &iterator, int) noexcept -> Linked_List_Iterator<Node> {
+    auto previous = iterator;
     ++iterator;
     return previous;
 }
 
 template <typename Node>
-[[nodiscard]] constexpr Linked_List_Iterator<Node> operator+(Linked_List_Iterator<Node> iterator, ssize offset) noexcept {
-    if (offset >= 0) {
-        for (usize index = 0; index < static_cast<usize>(offset); index += 1) ++iterator;
-    } else {
-        for (usize index = 0, count = static_cast<usize>(-(offset + 1)) + 1; index < count; index += 1) --iterator;
+constexpr auto operator--(Linked_List_Iterator<Node> &iterator, int) noexcept -> Linked_List_Iterator<Node> {
+    auto previous = iterator;
+    --iterator;
+    return previous;
+}
+
+template <typename Node>
+constexpr auto operator+=(
+        Linked_List_Iterator<Node> &iterator,
+        ssize offset) noexcept -> Linked_List_Iterator<Node> & {
+    while (offset > 0) {
+        ++iterator;
+        offset -= 1;
+    }
+    while (offset < 0) {
+        --iterator;
+        offset += 1;
     }
     return iterator;
 }
 
 template <typename Node>
-[[nodiscard]] constexpr Linked_List_Iterator<Node> operator-(Linked_List_Iterator<Node> iterator, ssize offset) noexcept {
-    if (offset >= 0) {
-        for (usize index = 0; index < static_cast<usize>(offset); index += 1) --iterator;
-    } else {
-        for (usize index = 0, count = static_cast<usize>(-(offset + 1)) + 1; index < count; index += 1) ++iterator;
+constexpr auto operator-=(
+        Linked_List_Iterator<Node> &iterator,
+        ssize offset) noexcept -> Linked_List_Iterator<Node> & {
+    while (offset > 0) {
+        --iterator;
+        offset -= 1;
     }
+    while (offset < 0) {
+        ++iterator;
+        offset += 1;
+    }
+    return iterator;
+}
+
+template <typename Node>
+[[nodiscard]] constexpr auto operator+(
+        Linked_List_Iterator<Node> iterator,
+        ssize offset) noexcept -> Linked_List_Iterator<Node> {
+    iterator += offset;
+    return iterator;
+}
+
+template <typename Node>
+[[nodiscard]] constexpr auto operator-(
+        Linked_List_Iterator<Node> iterator,
+        ssize offset) noexcept -> Linked_List_Iterator<Node> {
+    iterator -= offset;
     return iterator;
 }
 
 template <typename Node>
 [[nodiscard]] constexpr auto operator*(const Linked_List_Iterator<Node> &iterator) noexcept -> decltype(auto) {
+    NOSTD_ASSERT(iterator.nodes != nullptr && iterator.index != 0);
     return (iterator.nodes[iterator.index].value);
+}
+
+template <typename Node>
+[[nodiscard]] constexpr bool operator==(
+        const Linked_List_Iterator<Node> &left,
+        const Linked_List_Iterator<Node> &right) noexcept {
+    return left.nodes == right.nodes && left.index == right.index;
 }
 
 template <typename Node>
 [[nodiscard]] constexpr bool operator!=(
         const Linked_List_Iterator<Node> &left,
         const Linked_List_Iterator<Node> &right) noexcept {
-    return left.index != right.index;
+    return !(left == right);
 }
 
 template <Is_Trivial_Value T, typename U>
@@ -533,25 +592,33 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto begin(Linked_List<T> &list) noexcept -> Linked_List_Iterator<Linked_List_Node<T>> {
-    if (list.nodes.size == 0 || list.size == 0) return {};
-    return {.nodes = list.nodes.data, .index = list.nodes.data[0].next};
+    if (list.nodes.size == 0) return {};
+    return {
+        .nodes = list.nodes.data,
+        .index = list.nodes.data[0].next
+    };
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto begin(const Linked_List<T> &list) noexcept
         -> Linked_List_Iterator<const Linked_List_Node<T>> {
-    if (list.nodes.size == 0 || list.size == 0) return {};
-    return {.nodes = list.nodes.data, .index = list.nodes.data[0].next};
+    if (list.nodes.size == 0) return {};
+    return {
+        .nodes = list.nodes.data,
+        .index = list.nodes.data[0].next
+    };
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto end(Linked_List<T> &list) noexcept -> Linked_List_Iterator<Linked_List_Node<T>> {
+    if (list.nodes.size == 0) return {};
     return {.nodes = list.nodes.data};
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto end(const Linked_List<T> &list) noexcept
         -> Linked_List_Iterator<const Linked_List_Node<T>> {
+    if (list.nodes.size == 0) return {};
     return {.nodes = list.nodes.data};
 }
 
@@ -563,7 +630,7 @@ constexpr void sort(Linked_List<T> *list, const Less &less, Allocator allocator 
 
     Array<T> values = detail::copy_list_values(*list);
     sort(&values, less, allocator);
-    detail::write_list_values(list, to_slice(values));
+    detail::write_list_values(list, values);
     destroy(&values);
 }
 
@@ -575,7 +642,7 @@ constexpr void sort(Linked_List<T> *list, Allocator allocator = get_allocator())
 
     Array<T> values = detail::copy_list_values(*list);
     sort(&values, allocator);
-    detail::write_list_values(list, to_slice(values));
+    detail::write_list_values(list, values);
     destroy(&values);
 }
 
@@ -587,7 +654,7 @@ constexpr void stable_sort(Linked_List<T> *list, const Less &less, Allocator all
 
     Array<T> values = detail::copy_list_values(*list);
     stable_sort(&values, less, allocator);
-    detail::write_list_values(list, to_slice(values));
+    detail::write_list_values(list, values);
     destroy(&values);
 }
 
@@ -599,7 +666,7 @@ constexpr void stable_sort(Linked_List<T> *list, Allocator allocator = get_alloc
 
     Array<T> values = detail::copy_list_values(*list);
     stable_sort(&values, allocator);
-    detail::write_list_values(list, to_slice(values));
+    detail::write_list_values(list, values);
     destroy(&values);
 }
 

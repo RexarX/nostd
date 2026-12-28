@@ -1,12 +1,11 @@
 #include <nostd/spsc_queue.hpp>
 
+#include <nostd/process.hpp>
 #include <nostd/thread.hpp>
 #include <nostd/types.hpp>
 
 #include "check.hpp"
 #include "concurrent_queue.hpp"
-
-#include <stdlib.h>
 
 using namespace nostd;
 
@@ -30,7 +29,7 @@ template <usize N>
 void check_transfer() {
     SPSC_Queue<int, N> queue;
     Thread producer;
-    if (!init(&producer, produce<N>, &queue, false)) ::abort();
+    if (!init(&producer, produce<N>, &queue, false)) nostd::abort();
     int expected = 0;
     while (expected != ITEM_COUNT) {
         CHECK(get_size(queue) <= (N == 0 ? static_cast<usize>(ITEM_COUNT) : N));

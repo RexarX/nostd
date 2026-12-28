@@ -254,4 +254,11 @@ void test_heap() {
     push(&fitted, 6);
     CHECK(*get_top(&fitted) == 6);
     destroy(&fitted);
+
+    Heap<int> filled;
+    push(&filled, 1);
+    push(&filled, 2);
+    fill(&filled, 3);
+    CHECK(filled.items.size == 2 && filled.items[0] == 3 && filled.items[1] == 3 && is_valid(filled));
+    destroy(&filled);
 }

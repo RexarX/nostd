@@ -64,6 +64,12 @@ constexpr void shrink_to_fit(Stack<T> *stack) noexcept {
 }
 
 template <Is_Trivial_Value T>
+constexpr void fill(Stack<T> *stack, const T &value) noexcept {
+    NOSTD_ASSERT(stack != nullptr);
+    fill(&stack->items, value);
+}
+
+template <Is_Trivial_Value T>
 constexpr void push(Stack<T> *stack, const T &value) noexcept {
     NOSTD_ASSERT(stack != nullptr);
     append(&stack->items, value);
@@ -79,7 +85,10 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto try_pop(Stack<T> *stack) noexcept -> Stack_Pop_Result<T> {
     NOSTD_ASSERT(stack != nullptr);
     if (stack->items.size == 0) return {};
-    return {.value = pop(stack), .popped = true};
+    return {
+        .value = pop(stack),
+        .popped = true
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -131,12 +140,12 @@ template <Is_Trivial_Value T>
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto to_slice(Stack<T> *stack) noexcept -> Slice<T> {
     NOSTD_ASSERT(stack != nullptr);
-    return to_slice(&stack->items);
+    return stack->items;
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto to_slice(const Stack<T> &stack) noexcept -> Slice<const T> {
-    return to_slice(stack.items);
+    return stack.items;
 }
 
 template <Is_Trivial_Value T>
@@ -198,7 +207,7 @@ constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Stack<T> &val
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr u64 hash(const Stack<T> &stack) noexcept {
-    return hash_range(to_slice(stack.items));
+    return hash_range<const T>(stack.items);
 }
 
 } // namespace nostd

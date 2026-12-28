@@ -7,6 +7,63 @@
 
 #if NOSTD_OS_WINDOWS
 
+namespace nostd::windows {
+
+// Same layout as STARTUPINFOW.
+struct Startup_Info {
+    Dword size             = 0;
+    wchar *reserved        = nullptr;
+    wchar *desktop         = nullptr;
+    wchar *title           = nullptr;
+    Dword x                = 0;
+    Dword y                = 0;
+    Dword width            = 0;
+    Dword height           = 0;
+    Dword columns          = 0;
+    Dword rows             = 0;
+    Dword fill_attribute   = 0;
+    Dword flags            = 0;
+    u16 show_window        = 0;
+    u16 reserved_size      = 0;
+    u8 *reserved_data      = nullptr;
+    Handle standard_input  = nullptr;
+    Handle standard_output = nullptr;
+    Handle standard_error  = nullptr;
+};
+
+struct Startup_Info_Ex {
+    Startup_Info startup;
+    void *attributes = nullptr;
+};
+
+// Same layout as JOBOBJECT_EXTENDED_LIMIT_INFORMATION.
+struct Job_Limits {
+    s64 process_time       = 0;
+    s64 job_time           = 0;
+    Dword flags            = 0;
+    usize minimum          = 0;
+    usize maximum          = 0;
+    Dword active_processes = 0;
+    uptr affinity          = 0;
+    Dword priority         = 0;
+    Dword scheduling       = 0;
+    u64 io_counters[6]     = {};
+    usize memory_limits[4] = {};
+};
+
+// Same layout as PROCESS_INFORMATION.
+struct Process_Information {
+    Handle process       = nullptr;
+    Thread_Handle thread = nullptr;
+    Dword process_id     = 0;
+    Dword thread_id      = 0;
+};
+
+} // namespace nostd::windows
+
+// SDK layout tests already have the Win32 declarations.
+#ifndef _WINDOWS_
+
 #if defined(_M_IX86) || defined(__i386__)
 #define NOSTD_WINAPI __stdcall
 #else
@@ -18,6 +75,15 @@ namespace nostd::windows {
 inline constexpr Dword WAIT_SIGNALED  = 0;
 inline constexpr Dword WAIT_TIMED_OUT = 258;
 inline constexpr Dword WAIT_FOREVER   = 0xFFFFFFFFu;
+
+inline constexpr Dword STARTF_USESTDHANDLES         = 0x100;
+inline constexpr Dword EXTENDED_STARTUPINFO_PRESENT = 0x80000;
+inline constexpr uptr HANDLE_LIST                   = 0x20002;
+inline constexpr uptr JOB_LIST                      = 0x2000D;
+inline constexpr Dword KILL_ON_JOB_CLOSE            = 0x2000;
+inline constexpr int EXTENDED_LIMIT_INFORMATION     = 9;
+inline constexpr Dword HANDLE_FLAG_INHERIT          = 1;
+inline constexpr Dword PIPE_NOWAIT                  = 1;
 
 inline constexpr Dword GENERIC_READ                 = 0x80000000u;
 inline constexpr Dword GENERIC_WRITE                = 0x40000000u;
@@ -49,8 +115,6 @@ inline constexpr Dword FILE_MAP_READ                = 0x00000004u;
 inline constexpr Dword FIND_INFO_BASIC              = 1;
 inline constexpr Dword FIND_SEARCH_NAME_MATCH       = 0;
 inline constexpr Dword FIND_FIRST_EX_LARGE_FETCH    = 2;
-inline constexpr Dword ERROR_NO_MORE_FILES          = 18;
-inline constexpr Dword ERROR_HANDLE_EOF             = 38;
 inline constexpr Dword MEM_COMMIT                   = 0x00001000u;
 inline constexpr Dword MEM_RESERVE                  = 0x00002000u;
 inline constexpr Dword MEM_DECOMMIT                 = 0x00004000u;
@@ -127,6 +191,8 @@ __declspec(dllimport) void * NOSTD_WINAPI FindFirstFileExW(
 __declspec(dllimport) int NOSTD_WINAPI FindNextFileW(void *find, void *data);
 __declspec(dllimport) int NOSTD_WINAPI FlushFileBuffers(void *file);
 __declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI GetCurrentDirectoryW(nostd::windows::Dword capacity, wchar_t *buffer);
+__declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI GetEnvironmentVariableW(
+        const wchar_t *name, wchar_t *buffer, nostd::windows::Dword capacity);
 __declspec(dllimport) int NOSTD_WINAPI GetFileAttributesExW(const wchar_t *path, nostd::windows::Dword level, void *info);
 __declspec(dllimport) int NOSTD_WINAPI GetFileSizeEx(void *file, nostd::windows::Large_Integer *size);
 __declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI GetFileType(void *file);
@@ -143,6 +209,18 @@ __declspec(dllimport) void * NOSTD_WINAPI MapViewOfFile(
         nostd::usize bytes);
 __declspec(dllimport) int NOSTD_WINAPI UnmapViewOfFile(const void *view);
 __declspec(dllimport) int NOSTD_WINAPI MoveFileExW(const wchar_t *from, const wchar_t *to, nostd::windows::Dword flags);
+__declspec(dllimport) int NOSTD_WINAPI ReadDirectoryChangesW(
+        void *directory,
+        void *buffer,
+        nostd::windows::Dword size,
+        int recursive,
+        nostd::windows::Dword filter,
+        nostd::windows::Dword *bytes,
+        void *overlapped,
+        void *completion);
+__declspec(dllimport) int NOSTD_WINAPI GetOverlappedResult(
+        void *file, void *overlapped, nostd::windows::Dword *bytes, int wait);
+__declspec(dllimport) int NOSTD_WINAPI CancelIoEx(void *file, void *overlapped);
 __declspec(dllimport) int NOSTD_WINAPI ReadFile(
         void *file,
         void *buffer,
@@ -212,6 +290,42 @@ __declspec(dllimport) int NOSTD_WINAPI SetWaitableTimer(
 __declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI WaitForSingleObject(void *handle, nostd::windows::Dword milliseconds);
 __declspec(dllimport) void NOSTD_WINAPI Sleep(nostd::windows::Dword milliseconds);
 __declspec(dllimport) int NOSTD_WINAPI SwitchToThread(void);
+
+__declspec(dllimport) int NOSTD_WINAPI CreatePipe(
+        void **reader, void **writer, void *security, nostd::windows::Dword size);
+__declspec(dllimport) int NOSTD_WINAPI SetHandleInformation(
+        void *handle, nostd::windows::Dword mask, nostd::windows::Dword flags);
+__declspec(dllimport) int NOSTD_WINAPI SetNamedPipeHandleState(
+        void *pipe, nostd::windows::Dword *mode, nostd::windows::Dword *count, nostd::windows::Dword *timeout);
+__declspec(dllimport) int NOSTD_WINAPI PeekNamedPipe(
+        void *pipe, void *buffer, nostd::windows::Dword size, nostd::windows::Dword *read,
+        nostd::windows::Dword *available, nostd::windows::Dword *remaining);
+__declspec(dllimport) void * NOSTD_WINAPI CreateJobObjectW(void *security, const wchar_t *name);
+__declspec(dllimport) int NOSTD_WINAPI SetInformationJobObject(
+        void *job, int type, void *data, nostd::windows::Dword size);
+__declspec(dllimport) int NOSTD_WINAPI InitializeProcThreadAttributeList(
+        void *list, nostd::windows::Dword count, nostd::windows::Dword flags, nostd::usize *size);
+__declspec(dllimport) int NOSTD_WINAPI UpdateProcThreadAttribute(
+        void *list, nostd::windows::Dword flags, nostd::uptr attribute, void *value,
+        nostd::usize size, void *previous, nostd::usize *returned);
+__declspec(dllimport) void NOSTD_WINAPI DeleteProcThreadAttributeList(void *list);
+__declspec(dllimport) int NOSTD_WINAPI CreateProcessW(
+        const wchar_t *application,
+        wchar_t *command_line,
+        void *process_security,
+        void *thread_security,
+        int inherit_handles,
+        nostd::windows::Dword flags,
+        void *environment,
+        const wchar_t *directory,
+        nostd::windows::Startup_Info *startup,
+        nostd::windows::Process_Information *info);
+__declspec(dllimport) int NOSTD_WINAPI GetExitCodeProcess(void *process, nostd::windows::Dword *code);
+__declspec(dllimport) void * NOSTD_WINAPI GetCurrentProcess(void);
+__declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI GetCurrentProcessId(void);
+__declspec(dllimport) int NOSTD_WINAPI TerminateProcess(void *process, unsigned int code);
+[[noreturn]] __declspec(dllimport) void NOSTD_WINAPI ExitProcess(unsigned int code);
+
 __declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI GetCurrentThreadId(void);
 __declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI GetActiveProcessorCount(nostd::u16 group);
 __declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI GetThreadId(void *thread);
@@ -266,5 +380,7 @@ __declspec(dllimport) int NOSTD_WINAPI VirtualFree(
 #ifdef _MSC_VER
 #pragma comment(lib, "kernel32.lib")
 #endif
+
+#endif // !_WINDOWS_
 
 #endif

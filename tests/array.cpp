@@ -31,7 +31,7 @@ void check_array_order() {
     CHECK(hash(values) == hash_range(static_cast<const int *>(nullptr), 0));
 
     constexpr int input[] = {4, 1, 3, 2};
-    append(&values, create_slice(input, 4));
+    append(&values, input);
     CHECK(!is_sorted(values));
     CHECK(hash(values) == hash_range(input, 4));
     sort(&values);
@@ -70,7 +70,7 @@ consteval int comptime_fixed_array() noexcept {
     if (fixed[0] != 2 || fixed[1] != 1 || fixed[2] != 2) return 0;
     clear(&fixed);
     if (!try_append(&fixed, 6) || !try_append(&fixed, 7)) return 0;
-    if (!try_append(&fixed, to_slice(&fixed))) return 0;
+    if (!try_append(&fixed, fixed)) return 0;
     if (fixed.size != 4 || fixed[0] != 6 || fixed[1] != 7 || fixed[2] != 6 || fixed[3] != 7) return 0;
     if (try_get(&fixed, 0) == nullptr || *try_get(&fixed, 0) != 6 || try_get(fixed, fixed.size) != nullptr) return 0;
     const Array_Pop_Result<int> popped = try_pop(&fixed);
@@ -92,7 +92,7 @@ constexpr int comptime_array() noexcept {
     if (values.size != 9 || values[8] != 1 || values.capacity != ARRAY_MIN_CAPACITY * 2) return 0;
 
     const usize before = values.size;
-    append(&values, to_slice(&values));
+    append(&values, values);
     if (values.size != before * 2 || values[0] != 1 || values[before] != 1 || values[values.size - 1] != 1) return 0;
 
     insert(&values, 0, 42);
@@ -103,6 +103,8 @@ constexpr int comptime_array() noexcept {
     if (values[0] != 1) return 0;
     if (pop(&values) != 8) return 0;
     if (get_last(&values) == nullptr || *get_last(&values) != 7) return 0;
+
+    if (get_first(&values) != values.data || get_first(Array<int, 4>{}) != nullptr) return 0;
 
     clear(&values);
     if (!is_empty(values)) return 0;
@@ -146,7 +148,7 @@ void test_array() {
     CHECK(values[9] == 1);
 
     const int before_double = static_cast<int>(values.size);
-    append(&values, to_slice(&values));
+    append(&values, values);
     CHECK(values.size == static_cast<usize>(before_double) * 2);
     CHECK(values[0] == 1);
     CHECK(values[before_double] == 1);
@@ -179,6 +181,10 @@ void test_array() {
     raw[1] = 6;
     CHECK(values.size == 5);
     CHECK(*get_last(&values) == 6);
+
+    const Array<int> &read_only = values;
+    CHECK(get_first(read_only) == read_only.data);
+    CHECK(get_first(Array<int>{}) == nullptr);
 
     int total = 0;
     for (int item : values) {
@@ -296,7 +302,7 @@ void test_array() {
     init(&repeated, 2, to_allocator(&append_bump));
     append(&repeated, 1);
     append(&repeated, 2);
-    append(&repeated, create_slice(repeated.data + 1, 1));
+    append(&repeated, {repeated.data + 1, 1});
     CHECK(repeated.size == 3 && repeated[2] == 2);
     CHECK(get_used_bytes(append_bump) == repeated.capacity * sizeof(int));
     destroy(&repeated);
@@ -360,7 +366,7 @@ void test_array() {
     CHECK(is_empty(fixed_values));
 
     constexpr int extra[] = {6, 7};
-    CHECK(try_append(&fixed_values, create_slice(extra, 2)));
+    CHECK(try_append(&fixed_values, extra));
     CHECK(fixed_values.size == 2);
     CHECK(fixed_values[0] == 6 && fixed_values[1] == 7);
     CHECK(min(fixed_values) == 6);
@@ -370,11 +376,11 @@ void test_array() {
     CHECK(try_append(&wider, 6));
     CHECK(try_append(&wider, 7));
     CHECK(fixed_values == wider);
-    CHECK(!try_append(&fixed_values, create_slice(extra, 1)));
+    CHECK(!try_append(&fixed_values, {extra, 1}));
 
     Array<int, 0> dynamic;
     CHECK(!try_append(&dynamic, 6));
-    CHECK(!try_append(&dynamic, to_slice(frozen_fixed)));
+    CHECK(!try_append(&dynamic, frozen_fixed));
     CHECK(try_append(&dynamic, Slice<int>{}));
     CHECK(dynamic.data == nullptr && dynamic.size == 0 && dynamic.capacity == 0);
     CHECK(!is_valid(dynamic.allocator));
@@ -382,15 +388,19 @@ void test_array() {
     reserve(&dynamic, 2);
     int *storage = dynamic.data;
     CHECK(try_append(&dynamic, 6));
-    CHECK(!try_append(&dynamic, to_slice(frozen_fixed)));
+    CHECK(!try_append(&dynamic, frozen_fixed));
     CHECK(dynamic.size == 1 && dynamic[0] == 6);
-    CHECK(try_append(&dynamic, create_slice(extra + 1, 1)));
+    CHECK(try_append(&dynamic, {extra + 1, 1}));
     CHECK(!try_append(&dynamic, 8));
     CHECK(dynamic.data == storage && get_capacity(dynamic) == 2);
     CHECK(dynamic == fixed_values && wider == dynamic);
     clear(&wider);
-    append(&wider, to_slice(frozen_fixed));
+    append(&wider, frozen_fixed);
     *append_uninitialized(&wider, 1) = 8;
     CHECK(wider != dynamic && wider[2] == 8);
+    fill(&dynamic, 4);
+    CHECK(dynamic.size == 2 && dynamic[0] == 4 && dynamic[1] == 4);
+    fill(&wider, 9);
+    CHECK(wider.size == 3 && wider[0] == 9 && wider[2] == 9);
     destroy(&dynamic);
 }

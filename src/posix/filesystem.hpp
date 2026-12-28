@@ -7,6 +7,10 @@ namespace nostd::posix {
 // `name` views storage owned by the directory stream and dies when the callback returns.
 using Directory_Callback = void (*)(String_View name, File_Type type, void *user) noexcept;
 
+[[nodiscard]] File_Error start_watch(File_Watch *watch) noexcept;
+void stop_watch(File_Watch *watch) noexcept;
+[[nodiscard]] File_Error poll_watch(File_Watch *watch, File_Change_Callback callback, void *user) noexcept;
+
 [[nodiscard]] File_Error open_file(File *file, String_View path, File_Mode mode, bool sequential) noexcept;
 void close_file(const File &file) noexcept;
 [[nodiscard]] File_Error read_file(File *file, void *data, usize bytes, usize *bytes_read) noexcept;
@@ -53,6 +57,9 @@ void unmap_file(const Mapped_File &mapped) noexcept;
     using posix::make_directory;               \
     using posix::map_file;                     \
     using posix::move_path;                    \
+    using posix::poll_watch;                   \
+    using posix::start_watch;                  \
+    using posix::stop_watch;                   \
     using posix::open_file;                    \
     using posix::read_directory;               \
     using posix::read_file;                    \

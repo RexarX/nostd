@@ -33,7 +33,10 @@ NOSTD_API void rewind_temporary_storage(Arena_Mark mark) noexcept;
         void *data) noexcept;
 
 [[nodiscard]] constexpr Allocator get_temporary_allocator() noexcept {
-    return {.proc = temporary_allocator_proc, .data = nullptr};
+    return {
+        .proc = temporary_allocator_proc,
+        .data = nullptr
+    };
 }
 
 #if NOSTD_OS_WINDOWS && defined(NOSTD_BUILD_SHARED) && !defined(NOSTD_BUILDING) && defined(__clang__)

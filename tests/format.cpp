@@ -107,7 +107,7 @@ bool match_float(String_View got, const char *expected) noexcept {
     }
     normalized[length] = '\0';
     normalize_exponent(normalized);
-    if (got == create_string_view(normalized, strlen(normalized))) return true;
+    if (got == normalized) return true;
     fprintf(stderr, "float mismatch\n  got    %.*s\n  expect %s\n", static_cast<int>(got.size), got.data, normalized);
     return false;
 }
@@ -322,8 +322,8 @@ void test_format() {
     const void *pointer = reinterpret_cast<const void *>(static_cast<uptr>(0xAB));
     auto hex_text       = format<32>("%", pointer);
     String_View hex     = to_string_view(hex_text);
-    CHECK(begins_with(hex, String_View{"0x"}));
-    CHECK(ends_with(hex, String_View{"ab"}));
+    CHECK(begins_with(hex, "0x"));
+    CHECK(ends_with(hex, "ab"));
 
     Integer_Spec hex_spec;
     hex_spec.base       = Int_Base::HEX;
@@ -489,7 +489,7 @@ void test_format() {
         CHECK(full.error == Format_Error::NONE);
         CHECK(full.allocated == nullptr);
         CHECK(full.size == FORMAT_TEXT_CAPACITY - 1);
-        CHECK(to_string_view(full) == String_View{exact});
+        CHECK(to_string_view(full) == exact);
         CHECK(count.allocations == 0);
 
         auto spilled = format("%", long_text);
@@ -497,7 +497,7 @@ void test_format() {
         CHECK(spilled.dropped == 0);
         CHECK(spilled.allocated != nullptr);
         CHECK(spilled.allocated[spilled.size] == '\0');
-        CHECK(to_string_view(spilled) == String_View{long_text});
+        CHECK(to_string_view(spilled) == long_text);
         CHECK(!has_temporary_storage());
         CHECK(count.allocations == 1);
         const uptr spilled_address = reinterpret_cast<uptr>(spilled.allocated);
@@ -510,7 +510,7 @@ void test_format() {
 
         auto spilled_runtime = format(runtime_format("%"), long_text);
         CHECK(spilled_runtime.error == Format_Error::NONE);
-        CHECK(to_string_view(spilled_runtime) == String_View{long_text});
+        CHECK(to_string_view(spilled_runtime) == long_text);
         CHECK(count.allocations == 2);
         destroy(&spilled_runtime);
         CHECK(count.frees == 2);
@@ -524,7 +524,7 @@ void test_format() {
         CHECK(temporary.data[temporary.size] == '\0');
         CHECK(another.data[another.size] == '\0');
         CHECK(to_string_view(temporary) == "one");
-        CHECK(to_string_view(another) == String_View{long_text});
+        CHECK(to_string_view(another) == long_text);
         CHECK(count.allocations == 2);
         CHECK(has_temporary_storage());
         CHECK(get_used_bytes(*get_temporary_storage()) >= FORMAT_TEMPORARY_CAPACITY);

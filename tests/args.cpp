@@ -179,19 +179,19 @@ void check_diagnostics() {
     CHECK(result.token == invalid[3] && result.value == invalid[3] && result.index == 3);
     CHECK(output.size == 0 && settings.jobs == 4);
     write_args_error(writer, result);
-    CHECK(to_string_view(output) == "'-j': invalid value ('bad\\x0a\\'\\\\'), expected N");
+    CHECK(output == "'-j': invalid value ('bad\\x0a\\'\\\\'), expected N");
 
     clear(&output);
     const String_View unknown[] = {"run", "--wrong"};
     append_args_error(&output, parse_args(bound, unknown, SETTINGS_ROOT), "unrecognized switch");
-    CHECK(to_string_view(output) == "'--wrong': unrecognized switch");
+    CHECK(output == "'--wrong': unrecognized switch");
 
     clear(&output);
     const String_View missing[] = {"run", "-j", "--wrong"};
     const Args_Result strict = parse_args(bound, missing, SETTINGS_ROOT);
     CHECK(strict.status == Args_Status::MISSING_VALUE && strict.index == 1 && strict.option_index == 1);
     append_args_error(&output, strict);
-    CHECK(to_string_view(output) == "'-j': missing value, expected N");
+    CHECK(output == "'-j': missing value, expected N");
 
     clear(&output);
     write_args_help(writer, SETTINGS_ROOT, "custom-name", SETTINGS_SYNTAX);

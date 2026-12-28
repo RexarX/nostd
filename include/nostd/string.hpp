@@ -267,7 +267,7 @@ constexpr void release_text(Borrowed_Text<T> *borrowed) noexcept {
 }
 
 template <Is_Character T>
-[[nodiscard]] constexpr usize count_matches(Basic_String_View<T> text, Basic_String_View<T> pattern) noexcept {
+[[nodiscard]] constexpr usize count_matches(Basic_String_View<T> text, Identity<Basic_String_View<T>> pattern) noexcept {
     usize count  = 0;
     usize cursor = 0;
     while (cursor < text.size) {
@@ -284,8 +284,8 @@ template <Is_Character T>
 constexpr void replace_matches(
         T *data,
         usize *size,
-        Basic_String_View<T> pattern,
-        Basic_String_View<T> replacement,
+        Identity<Basic_String_View<T>> pattern,
+        Identity<Basic_String_View<T>> replacement,
         usize new_size) noexcept {
     // Shift growing input aside so matching always proceeds from the left.
     T *source = data;
@@ -351,7 +351,7 @@ constexpr void append(Basic_String<T> *string, Identity<Basic_String_View<T>> te
 
 // At compile time `allocator` is ignored and storage comes from new/delete.
 template <Is_Character T>
-constexpr void init(Basic_String<T> *string, Allocator allocator = get_allocator(), usize capacity = 0) noexcept {
+constexpr void init(Basic_String<T> *string, usize capacity = 0, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(string != nullptr);
     NOSTD_ASSERT(string->data == nullptr, "String is already initialized!");
     if !consteval {
@@ -367,20 +367,7 @@ constexpr void init(Basic_String<T> *string, Allocator allocator = get_allocator
 // At compile time `allocator` is ignored and storage comes from new/delete.
 template <Is_Character T>
 constexpr void init_with_allocator(Basic_String<T> *string, Allocator allocator = get_allocator()) noexcept {
-    NOSTD_ASSERT(string != nullptr);
-    NOSTD_ASSERT(string->data == nullptr, "String is already initialized!");
-    if !consteval {
-        NOSTD_ASSERT(is_valid(allocator));
-    }
-
-    init(string, allocator, 0);
-}
-
-template <Is_Character T>
-constexpr void init_with_capacity(Basic_String<T> *string, usize capacity) noexcept {
-    NOSTD_ASSERT(string != nullptr);
-    NOSTD_ASSERT(string->data == nullptr, "String is already initialized!");
-    init(string, get_allocator(), capacity);
+    init(string, 0, allocator);
 }
 
 // At compile time `allocator` is ignored and storage comes from new/delete.
@@ -389,7 +376,7 @@ template <Is_Character T>
         Basic_String_View<T> text,
         Allocator allocator = get_allocator()) noexcept -> Basic_String<T> {
     Basic_String<T> string;
-    init(&string, allocator, text.size);
+    init(&string, text.size, allocator);
     append(&string, text);
     return string;
 }
@@ -528,6 +515,13 @@ constexpr void shrink_to_fit(Basic_String<T> *string) noexcept {
         return;
     }
     NOSTD_PANIC("String allocation failed!");
+}
+
+template <Is_Character T>
+constexpr void fill(Basic_String<T> *string, T value) noexcept {
+    NOSTD_ASSERT(string != nullptr);
+    fill(string->data, value, string->size);
+    detail::terminate(string);
 }
 
 namespace detail {
@@ -696,14 +690,11 @@ template <Is_Character T>
 }
 
 // At compile time `allocator` is ignored and storage comes from new/delete.
-template <typename Part, Is_Character T>
+template <Is_Character T>
 [[nodiscard]] constexpr auto join(
-        Slice<Part> parts,
+        Slice<const Basic_String_View<Identity<T>>> parts,
         Basic_String_View<T> separator,
         Allocator allocator = get_allocator()) noexcept -> Basic_String<T> {
-    static_assert(
-            Is_Same<Remove_Const_Type<Part>, Basic_String_View<T>>,
-            "join() expects a slice of string views!");
     if !consteval {
         NOSTD_ASSERT(is_valid(allocator));
     }
@@ -723,7 +714,7 @@ template <typename Part, Is_Character T>
     }
 
     Basic_String<T> result;
-    init(&result, allocator, total);
+    init(&result, total, allocator);
     for (usize index = 0; index < parts.size; index += 1) {
         append(&result, parts[index]);
         if (index + 1 < parts.size) append(&result, separator);
@@ -734,7 +725,7 @@ template <typename Part, Is_Character T>
 // Empty pieces stay, so "a,,b" yields three views. The pieces refer to `text`.
 template <Is_Character T>
 [[nodiscard]] constexpr auto split(
-        Basic_String_View<T> text,
+        Basic_String_View<Identity<T>> text,
         T separator,
         Allocator allocator = get_allocator()) noexcept -> Array<Basic_String_View<T>> {
     NOSTD_ASSERT(text.data != nullptr || text.size == 0);
@@ -1033,6 +1024,26 @@ template <Is_Character T, usize N>
     return count;
 }
 
+template <Is_Character T>
+[[nodiscard]] constexpr const T &min(const Basic_String<T> &string) noexcept {
+    return min(to_string_view(string));
+}
+
+template <Is_Character T>
+[[nodiscard]] constexpr const T &max(const Basic_String<T> &string) noexcept {
+    return max(to_string_view(string));
+}
+
+template <Is_Character T, usize N>
+[[nodiscard]] constexpr const T &min(const Basic_Static_String<T, N> &string) noexcept {
+    return min(to_string_view(string));
+}
+
+template <Is_Character T, usize N>
+[[nodiscard]] constexpr const T &max(const Basic_Static_String<T, N> &string) noexcept {
+    return max(to_string_view(string));
+}
+
 template <Is_Character T, typename U>
 [[nodiscard]] constexpr usize count(const Basic_String<T> &string, const U &value) noexcept {
     return count(string.data, string.size, value);
@@ -1112,6 +1123,26 @@ template <Is_Character T, usize N>
     return string.size >= N;
 }
 
+template <Is_Character T>
+[[nodiscard]] constexpr bool contains(const Basic_String<T> &string, Identity<T> needle) noexcept {
+    return contains(to_string_view(string), needle);
+}
+
+template <Is_Character T>
+[[nodiscard]] constexpr bool contains(const Basic_String<T> &string, Identity<Basic_String_View<T>> needle) noexcept {
+    return contains(to_string_view(string), needle);
+}
+
+template <Is_Character T, usize N>
+[[nodiscard]] constexpr bool contains(const Basic_Static_String<T, N> &string, Identity<T> needle) noexcept {
+    return contains(to_string_view(string), needle);
+}
+
+template <Is_Character T, usize N>
+[[nodiscard]] constexpr bool contains(const Basic_Static_String<T, N> &string, Identity<Basic_String_View<T>> needle) noexcept {
+    return contains(to_string_view(string), needle);
+}
+
 template <Is_Character T, usize N>
 [[nodiscard]] constexpr usize get_capacity(const Basic_Static_String<T, N> &) noexcept {
     return N;
@@ -1119,16 +1150,48 @@ template <Is_Character T, usize N>
 
 template <Is_Character T>
 [[nodiscard]] constexpr auto to_string_view(const Basic_String<T> &string) noexcept -> Basic_String_View<T> {
-    return create_string_view(string.data, string.size);
+    return string;
 }
 
 template <Is_Character T, usize N>
 [[nodiscard]] constexpr auto to_string_view(
         const Basic_Static_String<T, N> &string) noexcept -> Basic_String_View<T> {
-    return create_string_view(string.data, string.size);
+    return string;
 }
 
 // Range-for requires begin() and end() to take the range by reference.
+template <Is_Character T>
+[[nodiscard]] constexpr Find_Index find_index(
+        const Basic_String<T> &string,
+        Identity<T> needle,
+        usize start = 0) noexcept {
+    return find_index(to_string_view(string), needle, start);
+}
+
+template <Is_Character T>
+[[nodiscard]] constexpr Find_Index find_index(
+        const Basic_String<T> &string,
+        Identity<Basic_String_View<T>> needle,
+        usize start = 0) noexcept {
+    return find_index(to_string_view(string), needle, start);
+}
+
+template <Is_Character T, usize N>
+[[nodiscard]] constexpr Find_Index find_index(
+        const Basic_Static_String<T, N> &string,
+        Identity<T> needle,
+        usize start = 0) noexcept {
+    return find_index(to_string_view(string), needle, start);
+}
+
+template <Is_Character T, usize N>
+[[nodiscard]] constexpr Find_Index find_index(
+        const Basic_Static_String<T, N> &string,
+        Identity<Basic_String_View<T>> needle,
+        usize start = 0) noexcept {
+    return find_index(to_string_view(string), needle, start);
+}
+
 template <Is_Character T>
 [[nodiscard]] constexpr T *begin(Basic_String<T> &string) noexcept {
     NOSTD_ASSERT(string.data != nullptr || string.size == 0);
@@ -1248,7 +1311,7 @@ template <typename... Args>
     NOSTD_ASSERT(is_valid(allocator));
 
     String result;
-    init(&result, allocator);
+    init_with_allocator(&result, allocator);
     const Format_Error error = format_append(&result, fmt, args...);
     (void)error;
     return result;
@@ -1262,7 +1325,7 @@ template <typename... Args>
     NOSTD_ASSERT(is_valid(allocator));
 
     String result;
-    init(&result, allocator);
+    init_with_allocator(&result, allocator);
     const Format_Error error = format_append(&result, fmt, args...);
     (void)error;
     return result;

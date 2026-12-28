@@ -103,12 +103,11 @@ constexpr void shrink_to_fit(Hash_Set<K, Hash, Equal> *set) noexcept {
 
 template <Is_Trivial_Value K, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-[[nodiscard]] constexpr bool add(Hash_Set<K, Hash, Equal> *set, const K &key) noexcept {
+[[nodiscard]] constexpr bool add(Hash_Set<K, Hash, Equal> *set, const Identity<K> &key) noexcept {
     NOSTD_ASSERT(set != nullptr);
 
     const K saved_key = key;
-    const auto spot = detail::find_write_spot(
-            &set->entries, &set->slots, &set->slots_filled, saved_key, Hash{}, Equal{});
+    const auto spot = detail::find_write_spot(&set->entries, &set->slots, &set->slots_filled, saved_key, Hash{}, Equal{});
     if (spot.found) return false;
 
     Hash_Set_Entry<K> entry;
@@ -126,9 +125,9 @@ template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
     NOSTD_ASSERT(set != nullptr);
     if (set->slots.size == 0) return false;
 
-    const auto found = detail::find_slot(
-            to_slice(set->entries),
-            to_slice(set->slots),
+    const auto found = detail::find_slot<Hash_Set_Entry<K>>(
+            set->entries,
+            set->slots,
             detail::get_slot_hash(Hash{}, key),
             key,
             Equal{});
@@ -180,43 +179,87 @@ constexpr void stable_sort(Hash_Set<K, Hash, Equal> *set, Allocator allocator = 
 }
 
 template <typename Entry>
-constexpr Hash_Set_Iterator<Entry> &operator++(Hash_Set_Iterator<Entry> &iterator) noexcept {
+constexpr auto operator++(Hash_Set_Iterator<Entry> &iterator) noexcept -> Hash_Set_Iterator<Entry> & {
+    NOSTD_ASSERT(iterator.current != nullptr);
     iterator.current += 1;
     return iterator;
 }
 
 template <typename Entry>
-[[nodiscard]] constexpr Hash_Set_Iterator<Entry> operator++(Hash_Set_Iterator<Entry> &iterator, int) noexcept {
-    const Hash_Set_Iterator<Entry> previous = iterator;
+constexpr auto operator++(Hash_Set_Iterator<Entry> &iterator, int) noexcept -> Hash_Set_Iterator<Entry> {
+    auto previous = iterator;
     ++iterator;
     return previous;
 }
 
 template <typename Entry>
-[[nodiscard]] constexpr Hash_Set_Iterator<Entry> operator+(Hash_Set_Iterator<Entry> iterator, ssize offset) noexcept {
-    if (iterator.current != nullptr) iterator.current += offset;
-    else NOSTD_ASSERT(offset == 0);
+constexpr auto operator--(Hash_Set_Iterator<Entry> &iterator) noexcept -> Hash_Set_Iterator<Entry> & {
+    NOSTD_ASSERT(iterator.current != nullptr);
+    iterator.current -= 1;
     return iterator;
 }
 
 template <typename Entry>
-[[nodiscard]] constexpr Hash_Set_Iterator<Entry> operator-(Hash_Set_Iterator<Entry> iterator, ssize offset) noexcept {
-    if (iterator.current != nullptr) iterator.current -= offset;
-    else NOSTD_ASSERT(offset == 0);
+constexpr auto operator--(Hash_Set_Iterator<Entry> &iterator, int) noexcept -> Hash_Set_Iterator<Entry> {
+    auto previous = iterator;
+    --iterator;
+    return previous;
+}
+
+template <typename Entry>
+constexpr auto operator+=(
+        Hash_Set_Iterator<Entry> &iterator,
+        ssize offset) noexcept -> Hash_Set_Iterator<Entry> & {
+    if (iterator.current != nullptr) iterator.current += offset;
+    else                             NOSTD_ASSERT(offset == 0);
     return iterator;
 }
 
+template <typename Entry>
+constexpr auto operator-=(
+        Hash_Set_Iterator<Entry> &iterator,
+        ssize offset) noexcept -> Hash_Set_Iterator<Entry> & {
+    if (iterator.current != nullptr) iterator.current -= offset;
+    else                             NOSTD_ASSERT(offset == 0);
+    return iterator;
+}
+
+template <typename Entry>
+[[nodiscard]] constexpr auto operator+(
+        Hash_Set_Iterator<Entry> iterator,
+        ssize offset) noexcept -> Hash_Set_Iterator<Entry> {
+    iterator += offset;
+    return iterator;
+}
+
+template <typename Entry>
+[[nodiscard]] constexpr auto operator-(
+        Hash_Set_Iterator<Entry> iterator,
+        ssize offset) noexcept -> Hash_Set_Iterator<Entry> {
+    iterator -= offset;
+    return iterator;
+}
+
+// Keys determine the entry's probe slot.
 template <typename Entry>
 [[nodiscard]] constexpr auto operator*(const Hash_Set_Iterator<Entry> &iterator) noexcept
         -> const decltype(iterator.current->key) & {
+    NOSTD_ASSERT(iterator.current != nullptr);
     return iterator.current->key;
+}
+
+template <typename Entry>
+[[nodiscard]] constexpr bool operator==(
+        const Hash_Set_Iterator<Entry> &left,
+        const Hash_Set_Iterator<Entry> &right) noexcept {
+    return left.current == right.current;
 }
 
 template <typename Entry>
 [[nodiscard]] constexpr bool operator!=(
         const Hash_Set_Iterator<Entry> &left,
         const Hash_Set_Iterator<Entry> &right) noexcept {
-    return left.current != right.current;
+    return !(left == right);
 }
 
 template <Is_Trivial_Value K, typename Left_Hash, typename Left_Equal, typename Right_Hash, typename Right_Equal>
@@ -227,9 +270,9 @@ template <Is_Trivial_Value K, typename Left_Hash, typename Left_Equal, typename 
 
     for (usize index = 0; index < left.entries.size; index += 1) {
         const K &key = left.entries.data[index].key;
-        const auto found = detail::find_slot(
-                to_slice(right.entries),
-                to_slice(right.slots),
+        const auto found = detail::find_slot<Hash_Set_Entry<K>>(
+                right.entries,
+                right.slots,
                 detail::get_slot_hash(Right_Hash{}, key),
                 key,
                 Right_Equal{});
@@ -256,9 +299,9 @@ template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
              Is_Equal_Function<Equal, K, U>
 [[nodiscard]] constexpr bool contains(const Hash_Set<K, Hash, Equal> &set, const U &key) noexcept {
     if (set.slots.size == 0) return false;
-    return detail::find_slot(
-                   to_slice(set.entries),
-                   to_slice(set.slots),
+    return detail::find_slot<Hash_Set_Entry<K>>(
+                   set.entries,
+                   set.slots,
                    detail::get_slot_hash(Hash{}, key),
                    key,
                    Equal{})
@@ -303,9 +346,9 @@ template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
 [[nodiscard]] constexpr const K *find(const Hash_Set<K, Hash, Equal> &set, const U &key) noexcept {
     if (set.slots.size == 0) return nullptr;
 
-    const auto found = detail::find_slot(
-            to_slice(set.entries),
-            to_slice(set.slots),
+    const auto found = detail::find_slot<Hash_Set_Entry<K>>(
+            set.entries,
+            set.slots,
             detail::get_slot_hash(Hash{}, key),
             key,
             Equal{});
@@ -412,5 +455,7 @@ template <Is_Trivial_Value K, typename Hash, typename Equal>
     }
     return result;
 }
+
+
 
 } // namespace nostd

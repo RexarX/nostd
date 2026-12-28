@@ -250,7 +250,10 @@ template <typename T, typename U>
         return {};
     }
     if (needle_size == 0) [[unlikely]] {
-        return {.index = start, .found = true};
+        return {
+            .index = start,
+            .found = true
+        };
     }
     if (needle_size > size - start || data == nullptr || needle == nullptr) [[unlikely]] {
         return {};
@@ -259,7 +262,10 @@ template <typename T, typename U>
     const usize last = size - needle_size;
     for (usize index = start; index <= last; index += 1) {
         if (detail::matches_at(data, index, needle, needle_size)) {
-            return {.index = index, .found = true};
+            return {
+                .index = index,
+                .found = true
+            };
         }
     }
     return {};
@@ -279,7 +285,12 @@ template <typename T, typename U>
     }
 
     for (usize index = start; index < size; index += 1) {
-        if (Default_Equal{}(data[index], needle)) return {.index = index, .found = true};
+        if (Default_Equal{}(data[index], needle)) {
+            return {
+                .index = index,
+                .found = true
+            };
+        }
     }
     return {};
 }
@@ -299,7 +310,12 @@ template <typename T, typename U>
 
     usize index = size - needle_size;
     while (true) {
-        if (detail::matches_at(data, index, needle, needle_size)) return {.index = index, .found = true};
+        if (detail::matches_at(data, index, needle, needle_size)) {
+            return {
+                .index = index,
+                .found = true
+            };
+        }
         if (index == 0) break;
         index -= 1;
     }
@@ -317,7 +333,12 @@ template <typename T, typename U>
     usize index = size;
     while (index > 0) {
         index -= 1;
-        if (Default_Equal{}(data[index], needle)) return {.index = index, .found = true};
+        if (Default_Equal{}(data[index], needle)) {
+            return {
+                .index = index,
+                .found = true
+            };
+        }
     }
     return {};
 }

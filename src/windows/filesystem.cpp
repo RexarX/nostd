@@ -1,13 +1,34 @@
 #include "filesystem.hpp"
 
 #include <nostd/assert.hpp>
+#include <nostd/defer.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 #include <nostd/windows.hpp>
+#include <nostd/mem/allocator.hpp>
+#include <nostd/mem/common.hpp>
 #include <nostd/mem/temporary_storage.hpp>
 
 #include "../windows_api.hpp"
+
+namespace nostd {
+
+// One outstanding read per handle. Both OVERLAPPED and buffer must stay put.
+struct File_Watch_State {
+    windows::Handle directory = nullptr;
+    struct Overlapped {
+        uptr internal      = 0;
+        uptr internal_high = 0;
+        u32 offset         = 0;
+        u32 offset_high    = 0;
+        void *event        = nullptr;
+    } request;
+    alignas(4) u8 buffer[64 * 1024] = {};
+    bool pending                   = false;
+};
+
+} // namespace nostd
 
 namespace nostd::windows {
 
@@ -395,7 +416,10 @@ bool is_directory_target(String_View path) noexcept {
 }
 
 File_Error get_absolute_path(String_View path, String *out, Allocator allocator) noexcept {
-    NOSTD_TEMPORARY_SCOPE();
+    const auto mark = get_temporary_mark();
+    defer {
+        if (allocator.proc != temporary_allocator_proc) rewind_temporary_storage(mark);
+    };
     const Native_Path native    = to_native_path(path);
     const Dword needed  = GetFullPathNameW(native.data, 0, nullptr, nullptr);
     if (needed == 0) return last_error();
@@ -408,7 +432,7 @@ File_Error get_absolute_path(String_View path, String *out, Allocator allocator)
     if (written == 0 || written >= needed) return last_error();
 
     const String_View text = utf16_to_utf8(full, written);
-    init(out, allocator);
+    init_with_allocator(out, allocator);
     append(out, text);
     use_slashes(out);
     return File_Error::NONE;
@@ -427,7 +451,7 @@ File_Error get_working_directory(String *out, Allocator allocator) noexcept {
     if (written == 0 || written >= needed) return last_error();
 
     const String_View text = utf16_to_utf8(wide, written);
-    init(out, allocator);
+    init_with_allocator(out, allocator);
     append(out, text);
     use_slashes(out);
     return File_Error::NONE;
@@ -438,6 +462,105 @@ File_Error set_working_directory(String_View path) noexcept {
     const Native_Path native = to_native_path(path);
     if (SetCurrentDirectoryW(native.data) == 0) return last_error();
     return File_Error::NONE;
+}
+
+namespace {
+
+[[nodiscard]] File_Error request_changes(File_Watch *watch) noexcept {
+    constexpr Dword NOTIFY_FILTER = 0x1 | 0x2 | 0x4 | 0x8 | 0x10; // Names, attributes, size, last write.
+    auto *state = watch->state;
+    state->request = {};
+    state->pending = ReadDirectoryChangesW(
+            state->directory, state->buffer, sizeof(state->buffer), watch->recursive,
+            NOTIFY_FILTER, nullptr, &state->request, nullptr) != 0;
+    return state->pending ? File_Error::NONE : last_error();
+}
+
+} // namespace
+
+File_Error start_watch(File_Watch *watch) noexcept {
+    constexpr Dword FILE_LIST_DIRECTORY  = 1;
+    constexpr Dword FILE_FLAG_OVERLAPPED = 0x40000000;
+    Handle directory = nullptr;
+    {
+        NOSTD_TEMPORARY_SCOPE();
+        const Native_Path path = to_native_path(watch->path);
+        directory = CreateFileW(
+                path.data, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+        if (directory == INVALID_HANDLE) return last_error();
+    }
+
+    watch->state = allocate_array<File_Watch_State>(watch->path.allocator, 1);
+    if (watch->state == nullptr) [[unlikely]] {
+        CloseHandle(directory);
+        NOSTD_PANIC("File watcher allocation failed!");
+        return File_Error::NO_SPACE;
+    }
+    watch->state->directory = directory;
+    const File_Error error = request_changes(watch);
+    if (error != File_Error::NONE) stop_watch(watch);
+    return error;
+}
+
+void stop_watch(File_Watch *watch) noexcept {
+    auto *state = watch->state;
+    if (state->pending) {
+        CancelIoEx(state->directory, &state->request);
+        Dword bytes = 0;
+        GetOverlappedResult(state->directory, &state->request, &bytes, 1);
+    }
+    CloseHandle(state->directory);
+    free(watch->path.allocator, state);
+    watch->state = nullptr;
+}
+
+File_Error poll_watch(File_Watch *watch, File_Change_Callback callback, void *user) noexcept {
+    auto *state = watch->state;
+    if (!state->pending) return request_changes(watch);
+
+    Dword bytes = 0;
+    if (!GetOverlappedResult(state->directory, &state->request, &bytes, 0)) {
+        const Dword error = get_last_error();
+        if (error == ERROR_IO_INCOMPLETE) return File_Error::NONE;
+        state->pending = false;
+        if (error != ERROR_NOTIFY_ENUM_DIR) return to_file_error(error);
+        bytes = 0;
+    }
+    state->pending = false;
+    if (bytes == 0) callback({watch->path, File_Change_Event::RESCAN}, user);
+
+    // FILE_NOTIFY_INFORMATION has a variable-length, unterminated UTF-16 name.
+    struct Header {
+        Dword next   = 0;
+        Dword action = 0;
+        Dword size   = 0;
+    };
+    usize offset = 0;
+    while (offset < bytes) {
+        NOSTD_TEMPORARY_SCOPE();
+        Header header;
+        copy_memory(&header, state->buffer + offset, sizeof(header));
+        const auto *name = reinterpret_cast<const wchar *>(state->buffer + offset + sizeof(header));
+        const auto text  = utf16_to_utf8(name, header.size / sizeof(wchar));
+        String path = join_paths(watch->path, text, TEMPORARY_ALLOCATOR);
+        use_slashes(&path);
+
+        File_Change_Event event;
+        switch (header.action) {
+            using enum File_Change_Event;
+            case 1:  event = ADDED; break;
+            case 2:  event = REMOVED; break;
+            case 3:  event = MODIFIED; break;
+            case 4:  event = MOVED_FROM; break;
+            case 5:  event = MOVED_TO; break;
+            default: event = RESCAN; break;
+        }
+        callback({path, event}, user);
+        if (header.next == 0) break;
+        offset += header.next;
+    }
+    return request_changes(watch);
 }
 
 } // namespace nostd::windows

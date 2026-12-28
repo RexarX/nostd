@@ -318,5 +318,8 @@ void test_dequeue() {
     stable_sort(&mixed, descending);
     CHECK(is_sorted(mixed, descending));
     CHECK(pop_first(&mixed) == 9);
+    const usize mixed_size = mixed.size;
+    fill(&mixed, 12);
+    CHECK(mixed.size == mixed_size && mixed[0] == 12 && mixed[mixed.size - 1] == 12);
     destroy(&mixed);
 }

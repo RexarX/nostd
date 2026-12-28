@@ -101,7 +101,10 @@ NOSTD_API void destroy(Memory_Debugger *debugger) noexcept;
 
 [[nodiscard]] constexpr Allocator to_allocator(Tracked_Allocator *tracked) noexcept {
     NOSTD_ASSERT(tracked != nullptr);
-    return {.proc = memory_debugger_allocator_proc, .data = tracked};
+    return {
+        .proc = memory_debugger_allocator_proc,
+        .data = tracked
+    };
 }
 
 NOSTD_API void mark_as_not_leak(Memory_Debugger *debugger, void *memory) noexcept;

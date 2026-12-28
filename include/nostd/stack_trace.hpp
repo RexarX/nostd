@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nostd/algorithm.hpp>
 #include <nostd/compiler.hpp>
 #include <nostd/format.hpp>
 #include <nostd/platform.hpp>
@@ -34,6 +35,14 @@ struct Stack_Frame_Info {
 
 // One line per frame, ending in a newline. An empty trace is "(empty stack)\n".
 [[nodiscard]] NOSTD_API String to_string(const Stack_Trace &trace, Allocator allocator = get_allocator()) noexcept;
+
+[[nodiscard]] constexpr usize count(const Stack_Trace &trace, const void *address) noexcept {
+    return count(trace.frames, trace.count, address);
+}
+
+[[nodiscard]] constexpr bool contains(const Stack_Trace &trace, const void *address) noexcept {
+    return contains(trace.frames, trace.count, address);
+}
 
 // Range-for walks the return addresses, most recent call first.
 [[nodiscard]] constexpr void **begin(Stack_Trace &trace) noexcept {

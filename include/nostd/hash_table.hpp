@@ -116,12 +116,20 @@ constexpr void shrink_to_fit(Hash_Table<K, V, Hash, Equal> *table) noexcept {
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-constexpr V *add(Hash_Table<K, V, Hash, Equal> *table, const K &key, const V &value) noexcept {
+constexpr void fill(Hash_Table<K, V, Hash, Equal> *table, const V &value) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+    for (auto &entry : table->entries) {
+        entry.value = value;
+    }
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr V *add(Hash_Table<K, V, Hash, Equal> *table, const Identity<K> &key, const V &value) noexcept {
     NOSTD_ASSERT(table != nullptr);
     const K saved_key   = key;
     const V saved_value = value;
-    const detail::Hash_Write_Spot<Hash_Table_Entry<K, V>> spot = detail::find_write_spot(
-            &table->entries, &table->slots, &table->slots_filled, saved_key, Hash{}, Equal{});
+    const auto spot = detail::find_write_spot(&table->entries, &table->slots, &table->slots_filled, saved_key, Hash{}, Equal{});
     NOSTD_ASSERT(!spot.found, "Hash table already contains the key!");
     if (spot.found) [[unlikely]] {
         NOSTD_PANIC("Hash table already contains the key!");
@@ -139,13 +147,12 @@ constexpr V *add(Hash_Table<K, V, Hash, Equal> *table, const K &key, const V &va
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-constexpr V *set(Hash_Table<K, V, Hash, Equal> *table, const K &key, const V &value) noexcept {
+constexpr V *set(Hash_Table<K, V, Hash, Equal> *table, const Identity<K> &key, const V &value) noexcept {
     NOSTD_ASSERT(table != nullptr);
 
     const K saved_key   = key;
     const V saved_value = value;
-    const detail::Hash_Write_Spot<Hash_Table_Entry<K, V>> spot = detail::find_write_spot(
-            &table->entries, &table->slots, &table->slots_filled, saved_key, Hash{}, Equal{});
+    const auto spot = detail::find_write_spot(&table->entries, &table->slots, &table->slots_filled, saved_key, Hash{}, Equal{});
     if (spot.found) {
         table->entries.data[spot.entry].value = saved_value;
         return &table->entries.data[spot.entry].value;
@@ -156,8 +163,7 @@ constexpr V *set(Hash_Table<K, V, Hash, Equal> *table, const K &key, const V &va
     entry.slot  = spot.slot;
     entry.key   = saved_key;
     entry.value = saved_value;
-    const u32 index = detail::place_entry(
-            &table->entries, &table->slots, &table->slots_filled, entry, spot.reused_tombstone);
+    const u32 index = detail::place_entry(&table->entries, &table->slots, &table->slots_filled, entry, spot.reused_tombstone);
     return &table->entries.data[index].value;
 }
 
@@ -168,17 +174,23 @@ template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     NOSTD_ASSERT(table != nullptr);
 
     const K saved_key = key;
-    const detail::Hash_Write_Spot<Hash_Table_Entry<K, V>> spot = detail::find_write_spot(
-            &table->entries, &table->slots, &table->slots_filled, saved_key, Hash{}, Equal{});
-    if (spot.found) return {.value = &table->entries.data[spot.entry].value, .added = false};
+    const auto spot = detail::find_write_spot(&table->entries, &table->slots, &table->slots_filled, saved_key, Hash{}, Equal{});
+    if (spot.found) {
+        return {
+            .value = &table->entries.data[spot.entry].value,
+            .added = false
+        };
+    }
 
     Hash_Table_Entry<K, V> entry;
     entry.hash = spot.hash;
     entry.slot = spot.slot;
     entry.key  = saved_key;
-    const u32 index = detail::place_entry(
-            &table->entries, &table->slots, &table->slots_filled, entry, spot.reused_tombstone);
-    return {.value = &table->entries.data[index].value, .added = true};
+    const u32 index = detail::place_entry(&table->entries, &table->slots, &table->slots_filled, entry, spot.reused_tombstone);
+    return {
+        .value = &table->entries.data[index].value,
+        .added = true
+    };
 }
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal, typename U>
@@ -189,9 +201,9 @@ constexpr auto remove(Hash_Table<K, V, Hash, Equal> *table, const U &key) noexce
     NOSTD_ASSERT(table != nullptr);
     if (table->slots.size == 0) return {};
 
-    const auto found = detail::find_slot(
-            to_slice(table->entries),
-            to_slice(table->slots),
+    const auto found = detail::find_slot<Hash_Table_Entry<K, V>>(
+            table->entries,
+            table->slots,
             detail::get_slot_hash(Hash{}, key),
             key,
             Equal{});
@@ -199,7 +211,10 @@ constexpr auto remove(Hash_Table<K, V, Hash, Equal> *table, const U &key) noexce
 
     const V removed_value = table->entries.data[found.entry].value;
     detail::remove_entry_at(&table->entries, &table->slots, found.entry);
-    return {.value = removed_value, .removed = true};
+    return {
+        .value = removed_value,
+        .removed = true
+    };
 }
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal, typename Less>
@@ -245,42 +260,86 @@ constexpr void stable_sort(Hash_Table<K, V, Hash, Equal> *table, Allocator alloc
 }
 
 template <typename Entry>
-constexpr Hash_Table_Iterator<Entry> &operator++(Hash_Table_Iterator<Entry> &iterator) noexcept {
+constexpr auto operator++(Hash_Table_Iterator<Entry> &iterator) noexcept -> Hash_Table_Iterator<Entry> & {
+    NOSTD_ASSERT(iterator.current != nullptr);
     iterator.current += 1;
     return iterator;
 }
 
 template <typename Entry>
-[[nodiscard]] constexpr Hash_Table_Iterator<Entry> operator++(Hash_Table_Iterator<Entry> &iterator, int) noexcept {
-    const Hash_Table_Iterator<Entry> previous = iterator;
+constexpr auto operator++(Hash_Table_Iterator<Entry> &iterator, int) noexcept -> Hash_Table_Iterator<Entry> {
+    auto previous = iterator;
     ++iterator;
     return previous;
 }
 
 template <typename Entry>
-[[nodiscard]] constexpr Hash_Table_Iterator<Entry> operator+(Hash_Table_Iterator<Entry> iterator, ssize offset) noexcept {
-    if (iterator.current != nullptr) iterator.current += offset;
-    else NOSTD_ASSERT(offset == 0);
+constexpr auto operator--(Hash_Table_Iterator<Entry> &iterator) noexcept -> Hash_Table_Iterator<Entry> & {
+    NOSTD_ASSERT(iterator.current != nullptr);
+    iterator.current -= 1;
     return iterator;
 }
 
 template <typename Entry>
-[[nodiscard]] constexpr Hash_Table_Iterator<Entry> operator-(Hash_Table_Iterator<Entry> iterator, ssize offset) noexcept {
-    if (iterator.current != nullptr) iterator.current -= offset;
-    else NOSTD_ASSERT(offset == 0);
+constexpr auto operator--(Hash_Table_Iterator<Entry> &iterator, int) noexcept -> Hash_Table_Iterator<Entry> {
+    auto previous = iterator;
+    --iterator;
+    return previous;
+}
+
+template <typename Entry>
+constexpr auto operator+=(
+        Hash_Table_Iterator<Entry> &iterator,
+        ssize offset) noexcept -> Hash_Table_Iterator<Entry> & {
+    if (iterator.current != nullptr) iterator.current += offset;
+    else                             NOSTD_ASSERT(offset == 0);
     return iterator;
 }
 
+template <typename Entry>
+constexpr auto operator-=(
+        Hash_Table_Iterator<Entry> &iterator,
+        ssize offset) noexcept -> Hash_Table_Iterator<Entry> & {
+    if (iterator.current != nullptr) iterator.current -= offset;
+    else                             NOSTD_ASSERT(offset == 0);
+    return iterator;
+}
+
+template <typename Entry>
+[[nodiscard]] constexpr auto operator+(
+        Hash_Table_Iterator<Entry> iterator,
+        ssize offset) noexcept -> Hash_Table_Iterator<Entry> {
+    iterator += offset;
+    return iterator;
+}
+
+template <typename Entry>
+[[nodiscard]] constexpr auto operator-(
+        Hash_Table_Iterator<Entry> iterator,
+        ssize offset) noexcept -> Hash_Table_Iterator<Entry> {
+    iterator -= offset;
+    return iterator;
+}
+
+// Mutable tables allow value updates. Changing keys or slot metadata invalidates the probe table.
 template <typename Entry>
 [[nodiscard]] constexpr Entry &operator*(const Hash_Table_Iterator<Entry> &iterator) noexcept {
+    NOSTD_ASSERT(iterator.current != nullptr);
     return *iterator.current;
+}
+
+template <typename Entry>
+[[nodiscard]] constexpr bool operator==(
+        const Hash_Table_Iterator<Entry> &left,
+        const Hash_Table_Iterator<Entry> &right) noexcept {
+    return left.current == right.current;
 }
 
 template <typename Entry>
 [[nodiscard]] constexpr bool operator!=(
         const Hash_Table_Iterator<Entry> &left,
         const Hash_Table_Iterator<Entry> &right) noexcept {
-    return left.current != right.current;
+    return !(left == right);
 }
 
 template <
@@ -299,9 +358,9 @@ template <
 
     for (usize index = 0; index < left.entries.size; index += 1) {
         const Hash_Table_Entry<K, V> &entry = left.entries.data[index];
-        const auto found = detail::find_slot(
-                to_slice(right.entries),
-                to_slice(right.slots),
+        const auto found = detail::find_slot<Hash_Table_Entry<K, U>>(
+                right.entries,
+                right.slots,
                 detail::get_slot_hash(Right_Hash{}, entry.key),
                 entry.key,
                 Right_Equal{});
@@ -335,9 +394,9 @@ template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal,
              Is_Equal_Function<Equal, K, U>
 [[nodiscard]] constexpr bool contains(const Hash_Table<K, V, Hash, Equal> &table, const U &key) noexcept {
     if (table.slots.size == 0) return false;
-    return detail::find_slot(
-                   to_slice(table.entries),
-                   to_slice(table.slots),
+    return detail::find_slot<Hash_Table_Entry<K, V>>(
+                   table.entries,
+                   table.slots,
                    detail::get_slot_hash(Hash{}, key),
                    key,
                    Equal{})
@@ -375,9 +434,9 @@ template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal,
     NOSTD_ASSERT(table != nullptr);
     if (table->slots.size == 0) return nullptr;
 
-    const auto found = detail::find_slot(
-            to_slice(table->entries),
-            to_slice(table->slots),
+    const auto found = detail::find_slot<Hash_Table_Entry<K, V>>(
+            table->entries,
+            table->slots,
             detail::get_slot_hash(Hash{}, key),
             key,
             Equal{});
@@ -391,9 +450,9 @@ template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal,
 [[nodiscard]] constexpr const V *find(const Hash_Table<K, V, Hash, Equal> &table, const U &key) noexcept {
     if (table.slots.size == 0) return nullptr;
 
-    const auto found = detail::find_slot(
-            to_slice(table.entries),
-            to_slice(table.slots),
+    const auto found = detail::find_slot<Hash_Table_Entry<K, V>>(
+            table.entries,
+            table.slots,
             detail::get_slot_hash(Hash{}, key),
             key,
             Equal{});

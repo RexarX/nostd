@@ -249,6 +249,7 @@ constexpr void delete_fixup(Red_Black_Tree<T> *tree, u32 node) noexcept {
 template <Is_Trivial_Value T>
 constexpr void reset_sentinel(Red_Black_Tree<T> *tree) noexcept {
     if (tree->nodes.size == 0) return;
+
     Red_Black_Tree_Node<T> *sentinel = &tree->nodes.data[0];
     sentinel->left                   = 0;
     sentinel->right                  = 0;
@@ -297,9 +298,9 @@ template <Is_Trivial_Value T>
 constexpr void transplant(Red_Black_Tree<T> *tree, u32 from, u32 to) noexcept {
     Red_Black_Tree_Node<T> *nodes = tree->nodes.data;
     const u32 parent              = nodes[from].parent;
-    if (parent == 0) tree->root = to;
+    if (parent == 0)                     tree->root = to;
     else if (nodes[parent].left == from) nodes[parent].left = to;
-    else nodes[parent].right = to;
+    else                                 nodes[parent].right = to;
     nodes[to].parent = parent;
 }
 
@@ -388,7 +389,12 @@ template <Is_Trivial_Value T, typename Less>
         usize depth,
         usize *seen,
         const Less &less) noexcept {
-    if (node == 0) return {.ok = true, .black_height = 0};
+    if (node == 0) {
+        return {
+            .ok = true,
+            .black_height = 0
+        };
+    }
     if (node >= tree.nodes.size || depth > tree.nodes.size) return {};
 
     *seen += 1;
@@ -419,7 +425,10 @@ template <Is_Trivial_Value T, typename Less>
 
     usize height = left_check.black_height;
     if (current.color == Red_Black_Color::BLACK) height += 1;
-    return {.ok = true, .black_height = height};
+    return {
+        .ok = true,
+        .black_height = height
+    };
 }
 
 } // namespace detail
@@ -512,7 +521,10 @@ template <Is_Trivial_Value T, typename Less>
         nodes[index].color               = Red_Black_Color::BLACK;
         tree->root                       = index;
         tree->size += 1;
-        return {.node = index, .inserted = true};
+        return {
+            .node = index,
+            .inserted = true
+        };
     }
 
     u32 parent     = 0;
@@ -528,7 +540,10 @@ template <Is_Trivial_Value T, typename Less>
             left_side = false;
             current   = tree->nodes.data[current].right;
         } else {
-            return {.node = current, .inserted = false};
+            return {
+                .node = current,
+                .inserted = false
+            };
         }
     }
 
@@ -540,10 +555,13 @@ template <Is_Trivial_Value T, typename Less>
     nodes[index].parent           = parent;
     nodes[index].color            = Red_Black_Color::RED;
     if (left_side) nodes[parent].left = index;
-    else nodes[parent].right = index;
+    else           nodes[parent].right = index;
     tree->size += 1;
     detail::insert_fixup(tree, index);
-    return {.node = index, .inserted = true};
+    return {
+        .node = index,
+        .inserted = true
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -611,55 +629,100 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-constexpr Red_Black_Tree_Iterator<T> &operator++(Red_Black_Tree_Iterator<T> &iterator) noexcept {
+constexpr auto operator++(Red_Black_Tree_Iterator<T> &iterator) noexcept -> Red_Black_Tree_Iterator<T> & {
+    NOSTD_ASSERT(iterator.tree != nullptr && iterator.index != 0);
     iterator.index = detail::get_successor(*iterator.tree, iterator.index);
     return iterator;
 }
 
 template <Is_Trivial_Value T>
-constexpr Red_Black_Tree_Iterator<T> &operator--(Red_Black_Tree_Iterator<T> &iterator) noexcept {
+constexpr auto operator--(Red_Black_Tree_Iterator<T> &iterator) noexcept -> Red_Black_Tree_Iterator<T> & {
+    NOSTD_ASSERT(iterator.tree != nullptr);
     iterator.index = iterator.index == 0 ? detail::get_rightmost(*iterator.tree, iterator.tree->root)
                                          : detail::get_predecessor(*iterator.tree, iterator.index);
+    NOSTD_ASSERT(iterator.index != 0);
     return iterator;
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr Red_Black_Tree_Iterator<T> operator++(Red_Black_Tree_Iterator<T> &iterator, int) noexcept {
-    const Red_Black_Tree_Iterator<T> previous = iterator;
+constexpr auto operator++(
+        Red_Black_Tree_Iterator<T> &iterator, int) noexcept -> Red_Black_Tree_Iterator<T> {
+    auto previous = iterator;
     ++iterator;
     return previous;
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr Red_Black_Tree_Iterator<T> operator+(Red_Black_Tree_Iterator<T> iterator, ssize offset) noexcept {
-    if (offset >= 0) {
-        for (usize index = 0; index < static_cast<usize>(offset); index += 1) ++iterator;
-    } else {
-        for (usize index = 0, count = static_cast<usize>(-(offset + 1)) + 1; index < count; index += 1) --iterator;
+constexpr auto operator--(Red_Black_Tree_Iterator<T> &iterator, int) noexcept -> Red_Black_Tree_Iterator<T> {
+    auto previous = iterator;
+    --iterator;
+    return previous;
+}
+
+template <Is_Trivial_Value T>
+constexpr auto operator+=(
+        Red_Black_Tree_Iterator<T> &iterator,
+        ssize offset) noexcept -> Red_Black_Tree_Iterator<T> & {
+    while (offset > 0) {
+        ++iterator;
+        offset -= 1;
+    }
+    while (offset < 0) {
+        --iterator;
+        offset += 1;
     }
     return iterator;
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr Red_Black_Tree_Iterator<T> operator-(Red_Black_Tree_Iterator<T> iterator, ssize offset) noexcept {
-    if (offset >= 0) {
-        for (usize index = 0; index < static_cast<usize>(offset); index += 1) --iterator;
-    } else {
-        for (usize index = 0, count = static_cast<usize>(-(offset + 1)) + 1; index < count; index += 1) ++iterator;
+constexpr auto operator-=(
+        Red_Black_Tree_Iterator<T> &iterator,
+        ssize offset) noexcept -> Red_Black_Tree_Iterator<T> & {
+    while (offset > 0) {
+        --iterator;
+        offset -= 1;
     }
+    while (offset < 0) {
+        ++iterator;
+        offset += 1;
+    }
+    return iterator;
+}
+
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr auto operator+(
+        Red_Black_Tree_Iterator<T> iterator,
+        ssize offset) noexcept -> Red_Black_Tree_Iterator<T> {
+    iterator += offset;
+    return iterator;
+}
+
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr auto operator-(
+        Red_Black_Tree_Iterator<T> iterator,
+        ssize offset) noexcept -> Red_Black_Tree_Iterator<T> {
+    iterator -= offset;
     return iterator;
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr const T &operator*(const Red_Black_Tree_Iterator<T> &iterator) noexcept {
+    NOSTD_ASSERT(iterator.tree != nullptr && iterator.index != 0);
     return iterator.tree->nodes.data[iterator.index].value;
+}
+
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool operator==(
+        const Red_Black_Tree_Iterator<T> &left,
+        const Red_Black_Tree_Iterator<T> &right) noexcept {
+    return left.tree == right.tree && left.index == right.index;
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr bool operator!=(
         const Red_Black_Tree_Iterator<T> &left,
         const Red_Black_Tree_Iterator<T> &right) noexcept {
-    return left.index != right.index;
+    return !(left == right);
 }
 
 template <Is_Trivial_Value T>
@@ -681,6 +744,12 @@ template <Is_Trivial_Value T>
     }
 
     return *get_value(tree, node);
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
+    requires Is_Less_Function<Less, T>
+[[nodiscard]] constexpr usize count(const Red_Black_Tree<T> &tree, const Identity<T> &value, const Less &less = {}) noexcept {
+    return contains(tree, value, less) ? 1 : 0;
 }
 
 template <Is_Trivial_Value T, typename U>
@@ -835,7 +904,10 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto begin(const Red_Black_Tree<T> &tree) noexcept -> Red_Black_Tree_Iterator<T> {
-    return {.tree = &tree, .index = get_first(tree)};
+    return {
+        .tree = &tree,
+        .index = get_first(tree)
+    };
 }
 
 template <Is_Trivial_Value T>

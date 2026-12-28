@@ -193,7 +193,7 @@ void write_help_option(
     if (!visible) return;
 
     if (option.kind != Args_Kind::FLAG) {
-        const String_View value_name = is_empty(option.info.value_name) ? String_View{"VALUE"} : option.info.value_name;
+        const String_View value_name = is_empty(option.info.value_name) ? "VALUE" : option.info.value_name;
         write_text(output, ' ');
         write_text(output, value_name);
         if (option.kind == Args_Kind::LIST && syntax.list_separator != 0) {
@@ -223,7 +223,7 @@ void write_help(
     if (command.commands.size != 0) write_text(output, " [command]");
     if (command.positionals.output.write != nullptr || command.positionals.output.resolve != nullptr) {
         write_text(output, ' ');
-        write_text(output, is_empty(command.positional_usage) ? String_View{"[ARGS...]"} : command.positional_usage);
+        write_text(output, is_empty(command.positional_usage) ? "[ARGS...]" : command.positional_usage);
     }
     write_text(output, '\n');
     if (!is_empty(command.description)) {

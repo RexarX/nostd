@@ -20,14 +20,19 @@ using namespace nostd;
 consteval bool comptime_static_string() noexcept {
     Static_String<8> fixed;
     if (!try_append(&fixed, "hi")) return false;
+
+    if (&min(fixed) != fixed.data || &max(fixed) != fixed.data + 1) return false;
+    if (!contains(fixed, 'h') || !contains(fixed, "hi") || contains(fixed, "ih")) return false;
+    const Find_Index match = find_index(fixed, 'i');
+    if (!match.found || match.index != 1 || !find_index(fixed, "hi").found) return false;
     if (try_get(&fixed, 0) == nullptr || *try_get(&fixed, 0) != 'h' || try_get(fixed, fixed.size) != nullptr) return false;
-    append(&fixed, to_string_view(fixed));
+    append(&fixed, fixed);
     if (!(fixed == "hihi")) return false;
     insert(&fixed, 1, "c");
     if (!(fixed == "hcihi")) return false;
     clear(&fixed);
     append(&fixed, "hihi");
-    insert(&fixed, 1, to_string_view(fixed));
+    insert(&fixed, 1, fixed);
     if (!(fixed == "hhihiihi") || fixed.data[fixed.size] != '\0') return false;
 
     clear(&fixed);
@@ -55,7 +60,7 @@ consteval bool comptime_string() noexcept {
     if (try_get(&text, 0) == nullptr || *try_get(&text, 0) != 'h' || try_get(text, text.size) != nullptr) return false;
     append(&text, '!');
     if (!(text == "hello!")) return false;
-    append(&text, to_string_view(text));
+    append(&text, text);
     if (!(text == "hello!hello!") || text.data[text.size] != '\0') return false;
     insert(&text, 5, "??");
     if (!begins_with(to_string_view(text), "hello??")) return false;
@@ -65,7 +70,7 @@ consteval bool comptime_string() noexcept {
     shrink_to_fit(&text);
     if (text.capacity != 5 || !(text == "hello") || text.data[text.size] != '\0') return false;
     if (replace_all(&text, "l", "L") != 2 || !(text == "heLLo")) return false;
-    if (replace_all(&text, to_string_view(text), "x") != 1 || !(text == "x")) return false;
+    if (replace_all(&text, text, "x") != 1 || !(text == "x")) return false;
     clear(&text);
     append_code_point(&text, 0xE9u);
     if (text.size != 2) return false;
@@ -77,14 +82,14 @@ consteval bool comptime_string() noexcept {
     destroy(&copied);
 
     String_View parts[] = {"a", "b", "c"};
-    String joined       = join(create_slice(parts, 3), String_View{", "});
+    String joined       = join(parts, String_View{", "});
     const bool joined_ok = joined == "a, b, c" && joined.data[joined.size] == '\0';
     destroy(&joined);
     if (!joined_ok) return false;
 
     Static_String<8> aliased;
     append(&aliased, "aba");
-    if (replace_all(&aliased, to_string_view(aliased), "x") != 1 || !(aliased == "x")) return false;
+    if (replace_all(&aliased, aliased, "x") != 1 || !(aliased == "x")) return false;
     return true;
 }
 #endif
@@ -112,6 +117,14 @@ void test_string() {
     CHECK(count(text, 'l') == 2);
     CHECK(count(text, 'z') == 0);
 
+    CHECK(min(text) == 'e' && max(text) == 'o');
+    CHECK(contains(text, 'e') && contains(text, "ll") && !contains(text, "elx"));
+    const Find_Index last_l = find_index(text, 'l', 3);
+    const Find_Index suffix = find_index(text, "lo");
+    CHECK(last_l.found && last_l.index == 3 && suffix.found && suffix.index == 3);
+    CHECK(!find_index(text, "lo", 4).found);
+    CHECK(!contains(String{}, 'x') && contains(String{}, ""));
+
     String overlap = create_string("aaaaa");
     CHECK(replace_all(&overlap, "aa", "WXYZ") == 2);
     CHECK(overlap == "WXYZWXYZa" && overlap.data[9] == '\0');
@@ -129,7 +142,7 @@ void test_string() {
     append(&text, '!');
     CHECK(text == "hello!");
     CHECK(text.data[text.size] == '\0');
-    append(&text, to_string_view(text));
+    append(&text, text);
     CHECK(text == "hello!hello!");
     CHECK(text.data[text.size] == '\0');
 
@@ -156,7 +169,7 @@ void test_string() {
     CHECK(replace_all(&text, "a", "bb") == 3);
     CHECK(text == "bbbbbb");
     CHECK(text.data[text.size] == '\0');
-    CHECK(replace_all(&text, to_string_view(text), "x") == 1);
+    CHECK(replace_all(&text, text, "x") == 1);
     CHECK(text == "x");
 
     clear(&text);
@@ -167,7 +180,7 @@ void test_string() {
     CHECK(text.data[text.size] == '\0');
 
     String_View parts[] = {"a", "b", "c"};
-    String joined = join(create_slice(parts, 3), String_View{", "});
+    String joined = join(parts, String_View{", "});
     CHECK(joined == "a, b, c");
     CHECK(joined.data[joined.size] == '\0');
     destroy(&joined);
@@ -184,12 +197,18 @@ void test_string() {
     destroy(&again);
     destroy(&text);
 
+    String reserved;
+    init(&reserved, 32);
+    CHECK(reserved.size == 0 && reserved.capacity >= 32);
+    CHECK(reserved.data[0] == '\0');
+    destroy(&reserved);
+
     Arena arena;
     Arena_Options options;
     options.initial_capacity = 4096;
     init(&arena, options);
     String on_arena;
-    init(&on_arena, to_allocator(&arena), 4);
+    init(&on_arena, 4, to_allocator(&arena));
     append(&on_arena, "abcd");
     append(&on_arena, "ef");
     CHECK(on_arena == "abcdef");
@@ -238,9 +257,9 @@ void test_string() {
     Bump append_bump;
     init(&append_bump, append_storage, sizeof(append_storage));
     String repeated;
-    init(&repeated, to_allocator(&append_bump), 8);
+    init(&repeated, 8, to_allocator(&append_bump));
     append(&repeated, "abcd");
-    append(&repeated, to_string_view(repeated));
+    append(&repeated, repeated);
     CHECK(get_used_bytes(append_bump) == 9);
     append(&repeated, create_string_view(repeated.data + 2, 4));
     CHECK(repeated == "abcdabcdcdab");
@@ -309,17 +328,17 @@ void test_string() {
     CHECK(wide.size == 8);
     CHECK(wide.data[wide.size] == '\0');
 
-    Array<String_View> pieces = split(String_View{"a,,b"}, ',');
+    Array<String_View> pieces = split("a,,b", ',');
     CHECK(pieces.size == 3);
     CHECK(pieces[0] == "a" && is_empty(pieces[1]) && pieces[2] == "b");
     destroy(&pieces);
 
-    Array<String_View> words = split(String_View{"Apple and Banana and Cake"}, String_View{" and "});
+    Array<String_View> words = split(String_View{"Apple and Banana and Cake"}, " and ");
     CHECK(words.size == 3);
     CHECK(words[0] == "Apple" && words[1] == "Banana" && words[2] == "Cake");
     destroy(&words);
 
-    Array<String_View> empty_split = split(String_View{}, ',');
+    Array<String_View> empty_split = split({}, ',');
     CHECK(empty_split.size == 1 && is_empty(empty_split[0]));
     destroy(&empty_split);
 
@@ -340,6 +359,8 @@ void test_string() {
     CHECK(is_sorted(sorted, descending) && is_sorted(owned, descending));
     CHECK(sorted == "cba" && owned == "cba");
     CHECK(sorted.data[sorted.size] == '\0' && owned.data[owned.size] == '\0');
+    fill(&owned, 'x');
+    CHECK(owned.size == 3 && owned.data[0] == 'x' && owned.data[2] == 'x' && owned.data[3] == '\0');
     destroy(&owned);
 
     String endings = create_string("a\r\nb\rc\n");

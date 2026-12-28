@@ -42,7 +42,10 @@ NOSTD_API void rewind(Bump *bump, Bump_Mark mark) noexcept;
 
 [[nodiscard]] constexpr Allocator to_allocator(Bump *bump) noexcept {
     NOSTD_ASSERT(bump != nullptr);
-    return {.proc = bump_allocator_proc, .data = bump};
+    return {
+        .proc = bump_allocator_proc,
+        .data = bump
+    };
 }
 
 [[nodiscard]] constexpr Bump_Mark get_mark(const Bump &bump) noexcept {

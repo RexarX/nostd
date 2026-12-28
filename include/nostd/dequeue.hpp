@@ -136,7 +136,7 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr u64 hash_dequeue(const Dequeue<T> &dequeue) noexcept {
     if (dequeue.size == 0 || dequeue.size <= dequeue.capacity - dequeue.head) {
         const T *data = dequeue.size == 0 ? nullptr : dequeue.data + dequeue.head;
-        return hash_range(Slice{data, dequeue.size});
+        return hash_range(data, dequeue.size);
     }
 
     const usize tail   = dequeue.capacity - dequeue.head;
@@ -249,6 +249,14 @@ constexpr void clear(Dequeue<T> *dequeue) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
     dequeue->size = 0;
     dequeue->head = 0;
+}
+
+template <Is_Trivial_Value T>
+constexpr void fill(Dequeue<T> *dequeue, const T &value) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    for (usize index = 0; index < dequeue->size; index += 1) {
+        (*dequeue)[index] = value;
+    }
 }
 
 // At compile time the stored allocator is ignored and storage comes from new/delete.
@@ -403,7 +411,10 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto try_pop_first(Dequeue<T> *dequeue) noexcept -> Dequeue_Pop_Result<T> {
     NOSTD_ASSERT(dequeue != nullptr);
     if (dequeue->size == 0) return {};
-    return {.value = pop_first(dequeue), .popped = true};
+    return {
+        .value = pop_first(dequeue),
+        .popped = true
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -425,7 +436,10 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr auto try_pop_last(Dequeue<T> *dequeue) noexcept -> Dequeue_Pop_Result<T> {
     NOSTD_ASSERT(dequeue != nullptr);
     if (dequeue->size == 0) return {};
-    return {.value = pop_last(dequeue), .popped = true};
+    return {
+        .value = pop_last(dequeue),
+        .popped = true
+    };
 }
 
 template <Is_Trivial_Value T>
@@ -544,7 +558,12 @@ template <Is_Trivial_Value T, typename U>
     NOSTD_ASSERT(dequeue.data != nullptr || dequeue.size == 0);
 
     for (usize index = 0; index < dequeue.size; index += 1) {
-        if (Default_Equal{}(detail::dequeue_at(dequeue, index), needle)) return {.index = index, .found = true};
+        if (Default_Equal{}(detail::dequeue_at(dequeue, index), needle)) {
+            return {
+                .index = index,
+                .found = true
+            };
+        }
     }
     return {};
 }

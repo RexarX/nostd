@@ -417,6 +417,14 @@ constexpr void reset(Timer *timer) noexcept {
     return timer.start_time;
 }
 
+// Negative timeouts represent an indefinite wait and are returned unchanged.
+// An expired timeout returns zero.
+[[nodiscard]] inline Duration get_remaining_time(Monotonic_Time start, Duration timeout) noexcept {
+    if (timeout.nanoseconds <= 0) return timeout;
+    const Duration elapsed = now_monotonic() - start;
+    return elapsed >= timeout ? Duration{} : timeout - elapsed;
+}
+
 [[nodiscard]] constexpr Duration operator-(System_Time left, System_Time right) noexcept {
     return {.nanoseconds = subtract(left.nanoseconds, right.nanoseconds)};
 }

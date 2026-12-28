@@ -285,9 +285,7 @@ template <Is_Args_Value T>
 
 template <Is_Args_Value T>
     requires Is_Trivial_Value<T>
-[[nodiscard]] constexpr Args_Positionals bind_positionals(
-        Slice<T> buffer,
-        usize *size) noexcept {
+[[nodiscard]] constexpr Args_Positionals bind_positionals(Slice<T> buffer, usize *size) noexcept {
     return {.output = detail::bind_args_buffer(buffer, size)};
 }
 

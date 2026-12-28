@@ -11,8 +11,18 @@
 using namespace nostd;
 
 void test_string_view() {
+    char storage[8] = {};
+    Format_Buffer buffer;
+    init(&buffer, storage, sizeof(storage));
+    append(&buffer, "abc");
+    CHECK(to_string_view(buffer) == "abc");
+
     String_View text = "testing a thing";
     CHECK(text[0] == 't');
+
+    constexpr String_View16 units = create_string_view(u"z\0a", 3);
+    static_assert(&min(units) == units.data + 1 && &max(units) == units.data);
+    static_assert(count(units, u'\0') == 1 && contains(units, u'\0'));
     CHECK(try_get(text, 0) != nullptr && *try_get(text, 0) == 't');
     CHECK(try_get(text, text.size) == nullptr);
     CHECK(text[text.size - 1] == 'g');
@@ -29,7 +39,7 @@ void test_string_view() {
     text = "testing a thing";
     const Find_Index first_t = find_index(text, 't', 1);
     CHECK(first_t.found && first_t.index == 3);
-    const Find_Index last_t = find_index_from_right(text, 't');
+    const Find_Index last_t = find_index_from_right("testing a thing", 't');
     CHECK(last_t.found && last_t.index == 10);
     const Find_Index ing = find_index(text, "ing", 5);
     CHECK(ing.found && ing.index == 12);
@@ -44,14 +54,14 @@ void test_string_view() {
     const Find_Index any_right = find_index_of_any_from_right(String_View{"Chattanooga"}, "x?to");
     CHECK(any_right.found && any_right.index == 8);
 
-    auto words = split_from_left(String_View{"The Perennial Philosophy"}, ' ');
+    auto words = split_from_left("The Perennial Philosophy", ' ');
     CHECK(words.found && words.left == "The" && words.right == "Perennial Philosophy");
-    words = split_from_right(String_View{"The Perennial Philosophy"}, ' ');
+    words = split_from_right("The Perennial Philosophy", ' ');
     CHECK(words.found && words.left == "The Perennial" && words.right == "Philosophy");
 
-    auto missed = split_from_left(String_View{"abc"}, 'z');
+    auto missed = split_from_left("abc", 'z');
     CHECK(!missed.found && missed.left == "abc" && is_empty(missed.right));
-    missed = split_from_right(String_View{"abc"}, 'z');
+    missed = split_from_right("abc", 'z');
     CHECK(!missed.found && is_empty(missed.left) && missed.right == "abc");
 
     auto pieces = split_from_left(String_View{"Apple and Banana and Cake"}, "and");
@@ -87,6 +97,7 @@ void test_string_view() {
     CHECK(sum == 'a' + 'b');
     CHECK(count(String_View{"testing a thing"}, 't') == 3);
     CHECK(count(String_View{"ab"}, 'z') == 0);
+    CHECK(begins_with("abc", 'a') && ends_with("abc", 'c') && contains("abc", 'b'));
     CHECK(String_View{"ab"} != "a");
     CHECK(!(String_View{"ab"} != "ab"));
 

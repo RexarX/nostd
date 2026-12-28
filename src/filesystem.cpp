@@ -134,7 +134,7 @@ void store_child(String_View name, File_Type type, void *user) noexcept {
 
         Directory_Entry entry;
         entry.name = create_string_view(full->data + name_at, entries.data[index].name.size);
-        entry.path = create_string_view(full->data, full->size);
+        entry.path = *full;
         entry.type = entries.data[index].type;
 
         const Visit_Result result = visitor(entry, user);
@@ -274,7 +274,7 @@ File_Error read_entire_file(String_View path, String *out, Allocator allocator) 
     const File_Error opened = native::open_file(&file, path, File_Mode::READ, true);
     if (opened != File_Error::NONE) return opened;
 
-    init(out, allocator);
+    init_with_allocator(out, allocator);
     const File_Error error = read_rest(&file, out, true);
     if (error != File_Error::NONE) destroy(out);
     close(&file);
@@ -288,7 +288,7 @@ File_Error read_entire_file(File *file, String *out, Allocator allocator) noexce
     NOSTD_ASSERT(out->data == nullptr);
     NOSTD_ASSERT(is_valid(allocator));
 
-    init(out, allocator);
+    init_with_allocator(out, allocator);
     const File_Error error = read_rest(file, out, false);
     if (error != File_Error::NONE) destroy(out);
     return error;
@@ -410,7 +410,11 @@ File_Error delete_directory_recursive(String_View path) noexcept {
     return delete_tree(path);
 }
 
-File_Error visit_directory(String_View path, Directory_Visitor visitor, void *user, Visit_Options options) noexcept {
+File_Error visit_directory(
+        String_View path,
+        Directory_Visitor visitor,
+        void *user,
+        Visit_Options options) noexcept {
     NOSTD_ASSERT(visitor != nullptr);
     if (is_empty(path)) return File_Error::INVALID_PATH;
 
@@ -424,12 +428,63 @@ File_Error visit_directory(String_View path, Directory_Visitor visitor, void *us
     return error;
 }
 
-File_Error list_directory(String_View path, Array<String> *paths, Visit_Options options, Allocator allocator) noexcept {
+File_Error list_directory(
+        String_View path,
+        Array<String> *paths,
+        Visit_Options options,
+        Allocator allocator) noexcept {
     NOSTD_ASSERT(paths != nullptr);
     NOSTD_ASSERT(is_valid(allocator));
 
     if (paths->data == nullptr) init(paths, 0, allocator);
     return visit_directory(path, list_one, paths, options);
+}
+
+void destroy(File_Watcher *watcher) noexcept {
+    NOSTD_ASSERT(watcher != nullptr);
+
+    for (File_Watch &watch : watcher->directories) {
+        native::stop_watch(&watch);
+        destroy(&watch.path);
+    }
+    destroy(&watcher->directories);
+}
+
+File_Error add_directory(File_Watcher *watcher, String_View path, bool recursive) noexcept {
+    NOSTD_ASSERT(watcher != nullptr);
+    if (is_empty(path) || contains(path, '\0')) return File_Error::INVALID_PATH;
+
+    File_Watch watch;
+    watch.recursive = recursive;
+    File_Error error = get_absolute_path(path, &watch.path, watcher->directories.allocator);
+    if (error != File_Error::NONE) return error;
+    for (const File_Watch &existing : watcher->directories) {
+        if (existing.path == watch.path) {
+            destroy(&watch.path);
+            return File_Error::ALREADY_EXISTS;
+        }
+    }
+    File_Info info;
+    error = get_file_info(watch.path, &info);
+    if (error == File_Error::NONE && info.type != File_Type::DIRECTORY) error = File_Error::NOT_A_DIRECTORY;
+    if (error == File_Error::NONE) error = native::start_watch(&watch);
+    if (error != File_Error::NONE) {
+        destroy(&watch.path);
+        return error;
+    }
+    append(&watcher->directories, watch);
+    return File_Error::NONE;
+}
+
+File_Error process_changes(File_Watcher *watcher, File_Change_Callback callback, void *user) noexcept {
+    NOSTD_ASSERT(watcher != nullptr);
+    NOSTD_ASSERT(callback != nullptr);
+
+    for (File_Watch &watch : watcher->directories) {
+        const File_Error error = native::poll_watch(&watch, callback, user);
+        if (error != File_Error::NONE) return error;
+    }
+    return File_Error::NONE;
 }
 
 File_Error get_absolute_path(String_View path, String *out, Allocator allocator) noexcept {

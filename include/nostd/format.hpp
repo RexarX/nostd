@@ -228,14 +228,20 @@ template <Is_Integer T>
 [[nodiscard]] constexpr auto as_integer(
         T value,
         Integer_Spec spec = {}) noexcept -> Formatted_Integer<T> {
-    return {.value = value, .spec = spec};
+    return {
+        .value = value,
+        .spec = spec
+    };
 }
 
 template <Is_Floating T>
 [[nodiscard]] constexpr auto as_float(
         T value,
         Float_Spec spec = {}) noexcept -> Formatted_Float<T> {
-    return {.value = value, .spec = spec};
+    return {
+        .value = value,
+        .spec = spec
+    };
 }
 
 template <Is_Floating T>
@@ -268,7 +274,10 @@ template <Is_Integer T>
     Integer_Spec spec;
     spec.base       = Int_Base::HEX;
     spec.min_digits = min_digits;
-    return {.value = value, .spec = spec};
+    return {
+        .value = value,
+        .spec = spec
+    };
 }
 
 template <Is_Integer T>
@@ -278,7 +287,10 @@ template <Is_Integer T>
     Integer_Spec spec;
     spec.base       = Int_Base::BINARY;
     spec.min_digits = min_digits;
-    return {.value = value, .spec = spec};
+    return {
+        .value = value,
+        .spec = spec
+    };
 }
 
 template <Is_Integer T>
@@ -288,7 +300,10 @@ template <Is_Integer T>
     Integer_Spec spec;
     spec.base       = Int_Base::OCT;
     spec.min_digits = min_digits;
-    return {.value = value, .spec = spec};
+    return {
+        .value = value,
+        .spec = spec
+    };
 }
 
 template <typename T>
@@ -297,7 +312,12 @@ template <typename T>
         const T &value,
         usize width,
         char fill = ' ') noexcept -> Formatted_Aligned<T> {
-    return {.value = value, .width = width, .align = Format_Align::LEFT, .fill = fill};
+    return {
+        .value = value,
+        .width = width,
+        .align = Format_Align::LEFT,
+        .fill = fill
+    };
 }
 
 template <typename T>
@@ -306,7 +326,12 @@ template <typename T>
         const T &value,
         usize width,
         char fill = ' ') noexcept -> Formatted_Aligned<T> {
-    return {.value = value, .width = width, .align = Format_Align::RIGHT, .fill = fill};
+    return {
+        .value = value,
+        .width = width,
+        .align = Format_Align::RIGHT,
+        .fill = fill
+    };
 }
 
 template <typename T>
@@ -315,7 +340,12 @@ template <typename T>
         const T &value,
         usize width,
         char fill = ' ') noexcept -> Formatted_Aligned<T> {
-    return {.value = value, .width = width, .align = Format_Align::CENTER, .fill = fill};
+    return {
+        .value = value,
+        .width = width,
+        .align = Format_Align::CENTER,
+        .fill = fill
+    };
 }
 
 template <typename Char>

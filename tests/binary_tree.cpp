@@ -34,6 +34,8 @@ constexpr int comptime_binary_tree() noexcept {
         if (!result.inserted || !is_valid(values)) return 0;
     }
     if (min(values) != 1 || max(values) != 7) return 0;
+
+    if (count(values, 1) != 1 || count(values, 8) != 0) return 0;
     if (min(values) != *get_value(values, get_first(values))) return 0;
     if (max(values) != *get_value(values, get_last(values))) return 0;
     const Binary_Tree_Insert duplicate = insert(&values, *get_value(values, get_first(values)));
@@ -46,6 +48,24 @@ constexpr int comptime_binary_tree() noexcept {
     const u32 four = find_node(values, 4);
     if (!remove(&values, 4) || !is_valid(values) || contains(values, 4)) return 0;
     if (is_live_tree_node(values, four) || try_get_value(values, four) != nullptr) return 0;
+
+    auto iterator = begin(values);
+    if (&(iterator += 6) != &iterator || iterator != end(values)) return 0;
+    if (&(iterator -= 6) != &iterator || iterator != begin(values)) return 0;
+    iterator -= -6;
+    if (iterator != end(values)) return 0;
+    iterator += -6;
+    if (iterator != begin(values)) return 0;
+    if (*iterator++ != 1 || *iterator != 2) return 0;
+    if (&--iterator != &iterator || iterator != begin(values)) return 0;
+    iterator = end(values);
+    if (iterator-- != end(values) || *iterator != 7) return 0;
+    if (&++iterator != &iterator || iterator != end(values)) return 0;
+    iterator--;
+    iterator++;
+    if (iterator != end(values) || begin(values) + 6 != end(values)) return 0;
+    if (end(values) + (-6) != begin(values) || begin(values) - (-6) != end(values)) return 0;
+    if (end(values) - 6 != begin(values)) return 0;
 
     constexpr int expected[] = {1, 2, 3, 5, 6, 7};
     if (hash(values) != hash_range(expected, 6)) return 0;
@@ -194,6 +214,9 @@ void test_binary_tree() {
     Binary_Tree<Pair> pairs;
     CHECK(insert(&pairs, {.key = 1, .tag = 0}, pair_key_less).inserted);
     const Binary_Tree_Insert kept = insert(&pairs, {.key = 1, .tag = 5}, pair_key_less);
+
+    CHECK(count(pairs, {.key = 1, .tag = 42}, pair_key_less) == 1);
+    CHECK(count(pairs, {.key = 2, .tag = 0}, pair_key_less) == 0);
     CHECK(!kept.inserted);
     CHECK(pairs.size == 1);
     CHECK(get_value(pairs, kept.node)->tag == 0);
@@ -260,4 +283,10 @@ void test_binary_tree() {
     CHECK(is_valid(fitted));
     CHECK(*get_value(fitted, high.node) == 3);
     destroy(&fitted);
+
+    Binary_Tree<int> filled;
+    CHECK(insert(&filled, 1).inserted && insert(&filled, 2).inserted);
+    fill(&filled, 5);
+    CHECK(filled.size == 1 && contains(filled, 5) && is_valid(filled));
+    destroy(&filled);
 }

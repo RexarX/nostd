@@ -415,6 +415,55 @@ template <Is_Directory_Visitor Visitor>
         Visit_Options options = {},
         Allocator allocator = get_allocator()) noexcept;
 
+// --- Directory changes ---
+
+enum class File_Change_Event : u8 {
+    ADDED,
+    MODIFIED,
+    REMOVED,
+    MOVED_FROM,
+    MOVED_TO,
+    RESCAN, // Notifications were lost or a new subtree needs enumeration.
+};
+
+struct File_Change {
+    String_View path; // Absolute path, valid only during the callback.
+    File_Change_Event event = File_Change_Event::ADDED;
+};
+
+using File_Change_Callback = void (*)(const File_Change &change, void *user) noexcept;
+
+struct File_Watch_State;
+
+struct File_Watch {
+    String path;
+    File_Watch_State *state = nullptr;
+    bool recursive          = false;
+};
+
+struct File_Watcher {
+    Array<File_Watch> directories;
+};
+
+inline void init(File_Watcher *watcher, Allocator allocator = get_allocator()) noexcept {
+    NOSTD_ASSERT(watcher != nullptr);
+    init(&watcher->directories, 0, allocator);
+}
+
+NOSTD_API void destroy(File_Watcher *watcher) noexcept;
+[[nodiscard]] NOSTD_API File_Error add_directory(
+        File_Watcher *watcher,
+        String_View path,
+        bool recursive = true) noexcept;
+
+// Poll from one thread. Do not modify the watcher from its callback. A write
+// may generate multiple events. On macOS and Linux 9P mounts polls compare
+// snapshots. Renames appear as removal and addition and transient files can be missed.
+[[nodiscard]] NOSTD_API File_Error process_changes(
+        File_Watcher *watcher,
+        File_Change_Callback callback,
+        void *user = nullptr) noexcept;
+
 // --- Paths ---
 
 [[nodiscard]] constexpr bool is_path_separator(char unit) noexcept {

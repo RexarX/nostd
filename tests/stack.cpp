@@ -194,5 +194,7 @@ void test_stack() {
     stable_sort(&mixed, descending);
     CHECK(is_sorted(mixed, descending));
     CHECK(*get_top(&mixed) == 1);
+    fill(&mixed, 6);
+    CHECK(mixed.items.size == 5 && mixed.items[0] == 6 && mixed.items[4] == 6);
     destroy(&mixed);
 }

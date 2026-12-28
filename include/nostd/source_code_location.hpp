@@ -28,7 +28,12 @@ struct Source_Code_Location {
         u32 line             = __builtin_LINE(),
         u32 column           = NOSTD_SOURCE_CODE_LOCATION_COLUMN(),
         const char* function = __builtin_FUNCTION()) noexcept {
-    return {.file = file, .line = line, .column = column, .function = function};
+    return {
+        .file = file,
+        .line = line,
+        .column = column,
+        .function = function
+    };
 }
 
 } // namespace nostd

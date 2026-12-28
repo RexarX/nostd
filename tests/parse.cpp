@@ -123,15 +123,15 @@ void test_parse() {
     CHECK(parse_integer(&line, &number) == Parse_Error::NONE && number == 15);
     f64 real = 0;
     CHECK(parse_float(&line, &real) == Parse_Error::NONE && real == -2.5);
-    const Parse_Token<char> token = parse_token(&line, String_View{",;"});
+    const Parse_Token<char> token = parse_token(&line, ",;");
     CHECK(token.found && token.value == "rest");
 
     String_View delimited = "name=value";
-    const Parse_Token<char> name = parse_token(&delimited, String_View{"="});
+    const Parse_Token<char> name = parse_token(&delimited, "=");
     CHECK(name.found && name.value == "name");
-    const Parse_Token<char> equals = parse_token(&delimited, String_View{"="});
+    const Parse_Token<char> equals = parse_token(&delimited, "=");
     CHECK(equals.found && equals.value == "=");
-    const Parse_Token<char> value = parse_token(&delimited, String_View{"="});
+    const Parse_Token<char> value = parse_token(&delimited, "=");
     CHECK(value.found && value.value == "value");
 
     check_round_trip(0.0);

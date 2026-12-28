@@ -1,13 +1,12 @@
 #include <nostd/mpmc_queue.hpp>
 
 #include <nostd/atomic.hpp>
+#include <nostd/process.hpp>
 #include <nostd/thread.hpp>
 #include <nostd/types.hpp>
 
 #include "check.hpp"
 #include "concurrent_queue.hpp"
-
-#include <stdlib.h>
 
 using namespace nostd;
 
@@ -43,7 +42,7 @@ template <usize N>
 void consume(void *data) noexcept {
     auto *test = static_cast<Transfer<N> *>(data);
     while (atomic_load(&test->consumed) < TOTAL) {
-        if (get_size(test->queue) > (N == 0 ? TOTAL : N)) ::abort();
+        if (get_size(test->queue) > (N == 0 ? TOTAL : N)) nostd::abort();
         u32 items[7]      = {};
         const usize count = pop_bulk(&test->queue, items);
         if (!count) {
@@ -51,7 +50,7 @@ void consume(void *data) noexcept {
             continue;
         }
         for (usize i = 0; i < count; i += 1) {
-            if (items[i] >= TOTAL || atomic_add(&test->seen[items[i]], 1u) != 0) ::abort();
+            if (items[i] >= TOTAL || atomic_add(&test->seen[items[i]], 1u) != 0) nostd::abort();
         }
         atomic_add(&test->consumed, static_cast<u32>(count));
     }
@@ -63,8 +62,8 @@ void check_transfer() {
     Thread producers[WORKERS] = {};
     Thread consumers[WORKERS] = {};
     for (usize i = 0; i < WORKERS; i += 1) {
-        if (!init(producers + i, produce<N>, &test, false)) ::abort();
-        if (!init(consumers + i, consume<N>, &test, false)) ::abort();
+        if (!init(producers + i, produce<N>, &test, false)) nostd::abort();
+        if (!init(consumers + i, consume<N>, &test, false)) nostd::abort();
     }
     for (usize i = 0; i < WORKERS; i += 1) {
         join(producers + i);

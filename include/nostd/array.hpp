@@ -132,9 +132,8 @@ constexpr void reserve(Array<T> *array, usize capacity) noexcept;
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] constexpr usize get_capacity(const Array<T, N> &array) noexcept;
 
-template <Is_Trivial_Value T, usize N, typename U>
-    requires Is_Same<Remove_Const_Type<U>, T>
-constexpr void append(Array<T, N> *array, Slice<U> values) noexcept;
+template <Is_Trivial_Value T, usize N>
+constexpr void append(Array<T, N> *array, Slice<const Identity<T>> values) noexcept;
 
 // At compile time `allocator` is ignored and storage comes from new/delete.
 template <Is_Trivial_Value T>
@@ -195,6 +194,12 @@ template <Is_Trivial_Value T, usize N>
 constexpr void clear(Array<T, N> *array) noexcept {
     NOSTD_ASSERT(array != nullptr);
     array->size = 0;
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void fill(Array<T, N> *array, const T &value) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    fill(array->data, value, array->size);
 }
 
 // At compile time the stored allocator is ignored and storage comes from new/delete.
@@ -309,9 +314,8 @@ template <Is_Trivial_Value T, usize N>
     return true;
 }
 
-template <Is_Trivial_Value T, usize N, typename U>
-    requires Is_Same<Remove_Const_Type<U>, T>
-[[nodiscard]] constexpr bool try_append(Array<T, N> *array, Slice<U> values) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr bool try_append(Array<T, N> *array, Slice<const Identity<T>> values) noexcept {
     NOSTD_ASSERT(array != nullptr);
     NOSTD_ASSERT(values.data != nullptr || values.size == 0);
     const usize capacity = get_capacity(*array);
@@ -343,9 +347,8 @@ constexpr void append(Array<T, N> *array, const T &value) noexcept {
     }
 }
 
-template <Is_Trivial_Value T, usize N, typename U>
-    requires Is_Same<Remove_Const_Type<U>, T>
-constexpr void append(Array<T, N> *array, Slice<U> values) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr void append(Array<T, N> *array, Slice<const Identity<T>> values) noexcept {
     if (try_append(array, values)) [[likely]] {
         return;
     }
@@ -436,7 +439,10 @@ template <Is_Trivial_Value T, usize N>
 [[nodiscard]] constexpr auto try_pop(Array<T, N> *array) noexcept -> Array_Pop_Result<T> {
     NOSTD_ASSERT(array != nullptr);
     if (array->size == 0) return {};
-    return {.value = pop(array), .popped = true};
+    return {
+        .value = pop(array),
+        .popped = true
+    };
 }
 
 template <Is_Trivial_Value T, usize N>
@@ -500,6 +506,16 @@ template <Is_Trivial_Value T, usize N>
 }
 
 template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr T *get_first(Array<T, N> *array) noexcept {
+    return try_get(array, 0);
+}
+
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr const T *get_first(const Array<T, N> &array) noexcept {
+    return try_get(array, 0);
+}
+
+template <Is_Trivial_Value T, usize N>
 [[nodiscard]] constexpr T *get_last(Array<T, N> *array) noexcept {
     NOSTD_ASSERT(array != nullptr);
     if (array->size == 0) return nullptr;
@@ -524,17 +540,18 @@ template <Is_Trivial_Value T, usize N>
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] constexpr auto to_slice(Array<T, N> *array) noexcept -> Slice<T> {
     NOSTD_ASSERT(array != nullptr);
-    return create_slice(array->data, array->size);
+    return *array;
 }
 
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] constexpr auto to_slice(const Array<T, N> &array) noexcept -> Slice<const T> {
-    return create_slice(static_cast<const T *>(array.data), array.size);
+    return array;
 }
 
 template <Is_Trivial_Value T, usize N, typename U>
 [[nodiscard]] constexpr Find_Index find_index(const Array<T, N> &array, const U &needle) noexcept {
-    return find_index(create_slice(array.data, array.size), needle);
+    const Slice<const T> view = array;
+    return find_index(view, needle);
 }
 
 // Range-for requires begin() and end() to take the range by reference.
@@ -607,7 +624,7 @@ constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Array<T, N> &
 // The occupied elements, not the capacity or the allocator.
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] constexpr u64 hash(const Array<T, N> &array) noexcept {
-    return hash_range(to_slice(array));
+    return hash_range<const T>(array);
 }
 
 } // namespace nostd
