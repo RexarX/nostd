@@ -73,6 +73,7 @@ target_link_libraries(nostd_tests PRIVATE nostd::nostd)
 nostd_set_private_compile_options(nostd_tests)
 nostd_disable_cxx_stdlib(nostd_tests)
 set_target_properties(nostd_tests PROPERTIES
+    UNITY_BUILD OFF
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/tests"
 )
 add_test(NAME nostd_tests COMMAND nostd_tests)

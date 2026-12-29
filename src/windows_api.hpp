@@ -1,6 +1,6 @@
 #pragma once
 
-// kernel32 declarations for the Windows backends. Not installed.
+// Private Windows API declarations for the Windows backends.
 // The Win32 constant names are macros in windows.h, so this header stays private.
 
 #include <nostd/windows.hpp>
@@ -59,6 +59,34 @@ struct Process_Information {
     Dword thread_id      = 0;
 };
 
+// Same layout as SYMBOL_INFO. The caller provides extra space for the name.
+struct Symbol_Info {
+    Dword struct_size     = 0;
+    Dword type_index      = 0;
+    u64 reserved[2]       = {};
+    Dword index           = 0;
+    Dword size            = 0;
+    u64 module_base       = 0;
+    Dword flags           = 0;
+    u64 value             = 0;
+    u64 address           = 0;
+    Dword register_index  = 0;
+    Dword scope           = 0;
+    Dword tag             = 0;
+    Dword name_length     = 0;
+    Dword max_name_length = 0;
+    char name[1]          = {};
+};
+
+// Same layout as IMAGEHLP_LINE64.
+struct Line_Info {
+    Dword struct_size = 0;
+    void *key         = nullptr;
+    Dword line_number = 0;
+    char *file_name   = nullptr;
+    u64 address       = 0;
+};
+
 } // namespace nostd::windows
 
 // SDK layout tests already have the Win32 declarations.
@@ -75,6 +103,13 @@ namespace nostd::windows {
 inline constexpr Dword WAIT_SIGNALED  = 0;
 inline constexpr Dword WAIT_TIMED_OUT = 258;
 inline constexpr Dword WAIT_FOREVER   = 0xFFFFFFFFu;
+
+inline constexpr Dword SYMOPT_UNDNAME        = 0x02;
+inline constexpr Dword SYMOPT_DEFERRED_LOADS = 0x04;
+inline constexpr Dword SYMOPT_LOAD_LINES     = 0x10;
+
+inline constexpr Dword GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT = 0x02;
+inline constexpr Dword GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS       = 0x04;
 
 inline constexpr Dword STARTF_USESTDHANDLES         = 0x100;
 inline constexpr Dword EXTENDED_STARTUPINFO_PRESENT = 0x80000;
@@ -156,6 +191,19 @@ struct System_Fields {
 } // namespace nostd::windows
 
 extern "C" {
+
+__declspec(dllimport) nostd::u16 NOSTD_WINAPI RtlCaptureStackBackTrace(
+        nostd::windows::Dword skip, nostd::windows::Dword count, void **frames, nostd::windows::Dword *hash);
+__declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI SymSetOptions(nostd::windows::Dword options);
+__declspec(dllimport) int NOSTD_WINAPI SymInitialize(void *process, const char *search_path, int invade_process);
+__declspec(dllimport) int NOSTD_WINAPI SymFromAddr(
+        void *process, nostd::u64 address, nostd::u64 *displacement, nostd::windows::Symbol_Info *symbol);
+__declspec(dllimport) int NOSTD_WINAPI SymGetLineFromAddr64(
+        void *process, nostd::u64 address, nostd::windows::Dword *displacement, nostd::windows::Line_Info *line);
+__declspec(dllimport) int NOSTD_WINAPI GetModuleHandleExA(
+        nostd::windows::Dword flags, const char *name, void **module);
+__declspec(dllimport) nostd::windows::Dword NOSTD_WINAPI GetModuleFileNameA(
+        void *module, char *path, nostd::windows::Dword size);
 
 __declspec(dllimport) void * NOSTD_WINAPI GetProcessHeap(void);
 __declspec(dllimport) void * NOSTD_WINAPI HeapAlloc(void *heap, nostd::windows::Dword flags, nostd::usize size);

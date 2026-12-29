@@ -40,6 +40,13 @@ set(NOSTD_DEBUG_MODE "AUTO" CACHE STRING
 set_property(CACHE NOSTD_DEBUG_MODE PROPERTY STRINGS AUTO ON OFF)
 
 option(NOSTD_BUILD_SHARED "Build nostd as a shared library" OFF)
+
+if(PROJECT_IS_TOP_LEVEL)
+  set(NOSTD_UNITY_BUILD_DEFAULT OFF)
+else()
+  set(NOSTD_UNITY_BUILD_DEFAULT ON)
+endif()
+option(NOSTD_UNITY_BUILD "Compile nostd using the unity sources" ${NOSTD_UNITY_BUILD_DEFAULT})
 option(NOSTD_BUILD_TESTS "Build nostd tests" ${PROJECT_IS_TOP_LEVEL})
 
 # Dependents include nostd headers into their own translation units. System
@@ -197,6 +204,16 @@ else()
   endif()
 endif()
 
+if(NOSTD_UNITY_BUILD)
+  set(NOSTD_SOURCES
+      unity/core.cpp
+      unity/io.cpp
+      unity/memory.cpp
+      unity/stack_trace.cpp
+      unity/threading.cpp
+  )
+endif()
+
 set(NOSTD_ALL_FILES
     ${NOSTD_HEADERS}
     ${NOSTD_SOURCES}
@@ -291,6 +308,10 @@ endif()
 
 add_library(nostd ${NOSTD_LIBRARY_TYPE} ${NOSTD_ALL_FILES})
 add_library(nostd::nostd ALIAS nostd)
+
+if(NOSTD_UNITY_BUILD)
+  set_target_properties(nostd PROPERTIES UNITY_BUILD OFF)
+endif()
 
 set_target_properties(nostd PROPERTIES
     POSITION_INDEPENDENT_CODE ON

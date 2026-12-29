@@ -1,6 +1,7 @@
 #include <nostd/stack_trace.hpp>
 
 #include <nostd/format.hpp>
+#include <nostd/platform.hpp>
 #include <nostd/string.hpp>
 #include <nostd/string_view.hpp>
 
@@ -25,8 +26,11 @@ void test_stack_trace() {
     CHECK(count(trace, trace.frames[0]) > 0);
     CHECK(count(trace, nullptr) == 0);
 
+#if NOSTD_OS_WINDOWS
     const Stack_Frame_Info info = describe_stack_frame(trace.frames[0]);
-    CHECK(info.module.data != nullptr || info.function.data != nullptr || info.offset == 0 || info.offset != 0);
+    CHECK(info.module.size > 0);
+    CHECK(info.function.data != nullptr || info.offset == 0);
+#endif
 
     String text = to_string(trace);
     defer { destroy(&text); };

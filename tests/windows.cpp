@@ -19,6 +19,7 @@ constexpr auto BROKEN_PIPE_CODE = nostd::windows::ERROR_BROKEN_PIPE;
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <dbghelp.h>
 #include <stddef.h>
 
 #include "../src/windows_api.hpp"
@@ -29,6 +30,14 @@ using namespace nostd;
 #if NOSTD_OS_WINDOWS
 
 static_assert(BROKEN_PIPE_CODE == ERROR_BROKEN_PIPE);
+static_assert(sizeof(windows::Symbol_Info) == sizeof(SYMBOL_INFO));
+static_assert(alignof(windows::Symbol_Info) == alignof(SYMBOL_INFO));
+static_assert(offsetof(windows::Symbol_Info, max_name_length) == offsetof(SYMBOL_INFO, MaxNameLen));
+static_assert(offsetof(windows::Symbol_Info, name) == offsetof(SYMBOL_INFO, Name));
+static_assert(sizeof(windows::Line_Info) == sizeof(IMAGEHLP_LINE64));
+static_assert(alignof(windows::Line_Info) == alignof(IMAGEHLP_LINE64));
+static_assert(offsetof(windows::Line_Info, line_number) == offsetof(IMAGEHLP_LINE64, LineNumber));
+static_assert(offsetof(windows::Line_Info, file_name) == offsetof(IMAGEHLP_LINE64, FileName));
 static_assert(sizeof(windows::Startup_Info) == sizeof(STARTUPINFOW));
 static_assert(sizeof(windows::Startup_Info_Ex) == sizeof(STARTUPINFOEXW));
 static_assert(sizeof(windows::Job_Limits) == sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));

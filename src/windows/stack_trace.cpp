@@ -3,19 +3,14 @@
 #include <nostd/hash.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/spin_lock.hpp>
+#include <nostd/types.hpp>
+#include <nostd/windows.hpp>
 #include <nostd/mem/common.hpp>
 #include <nostd/mem/temporary_storage.hpp>
 
 #if NOSTD_OS_WINDOWS
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <dbghelp.h>
+#include "../windows_api.hpp"
 
 #ifdef _MSC_VER
 #pragma comment(lib, "dbghelp.lib")
@@ -38,7 +33,7 @@ bool g_symbols_ready = false;
         size += 1;
     }
 
-    auto *buffer = static_cast<char *>(allocate_temporary(size + 1));
+    char *buffer = static_cast<char *>(allocate_temporary(size + 1));
     if (buffer == nullptr) [[unlikely]] {
         NOSTD_PANIC("Temporary allocation failed!");
     }
@@ -58,28 +53,20 @@ bool g_symbols_ready = false;
 
 void ensure_symbols() noexcept {
     if (g_symbols_ready) return;
-    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
-    g_symbols_ready = SymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
+    ::SymSetOptions(windows::SYMOPT_UNDNAME | windows::SYMOPT_DEFERRED_LOADS | windows::SYMOPT_LOAD_LINES);
+    g_symbols_ready = ::SymInitialize(::GetCurrentProcess(), nullptr, 1) != 0;
 }
 
 } // namespace
 
 Stack_Trace capture_stack_trace(u32 skip) noexcept {
-    void *frames[STACK_TRACE_MAX_FRAMES] = {};
-    const unsigned short count = RtlCaptureStackBackTrace(
-            skip + 1u,
-            static_cast<unsigned long>(STACK_TRACE_MAX_FRAMES),
-            frames,
-            nullptr);
-
     Stack_Trace trace;
-    trace.count = count;
+    trace.count = ::RtlCaptureStackBackTrace(skip + 1, STACK_TRACE_MAX_FRAMES, trace.frames, nullptr);
     u64 mixed   = FNV_64_OFFSET_BIAS;
-    for (u32 index = 0; index < count; index += 1) {
-        trace.frames[index] = frames[index];
-        mixed = fnv1a_hash(static_cast<u64>(reinterpret_cast<uptr>(frames[index])), mixed);
+    for (void *frame : trace) {
+        mixed = fnv1a_hash(static_cast<u64>(reinterpret_cast<uptr>(frame)), mixed);
     }
-    trace.hash = count == 0 ? 0 : mixed;
+    trace.hash = trace.count == 0 ? 0 : mixed;
     return trace;
 }
 
@@ -91,32 +78,33 @@ Stack_Frame_Info describe_stack_frame(void *address) noexcept {
     ensure_symbols();
 
     if (g_symbols_ready) {
-        alignas(SYMBOL_INFO) unsigned char storage[sizeof(SYMBOL_INFO) + 256] = {};
-        auto *symbol = reinterpret_cast<SYMBOL_INFO *>(storage);
-        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-        symbol->MaxNameLen   = 256;
-        DWORD64 displacement = 0;
-        if (SymFromAddr(GetCurrentProcess(), reinterpret_cast<DWORD64>(address), &displacement, symbol) != FALSE) {
-            info.function = copy_temporary(symbol->Name);
+        const auto process = ::GetCurrentProcess();
+        const u64 pc       = reinterpret_cast<u64>(address);
+        alignas(windows::Symbol_Info) u8 storage[sizeof(windows::Symbol_Info) + 256] = {};
+        auto *symbol = reinterpret_cast<windows::Symbol_Info *>(storage);
+        symbol->struct_size     = sizeof(*symbol);
+        symbol->max_name_length = 256;
+        u64 displacement = 0;
+        if (::SymFromAddr(process, pc, &displacement, symbol)) {
+            info.function = copy_temporary(symbol->name);
             info.offset   = static_cast<usize>(displacement);
         }
 
-        IMAGEHLP_LINE64 line = {};
-        line.SizeOfStruct = sizeof(line);
-        DWORD line_offset = 0;
-        if (SymGetLineFromAddr64(GetCurrentProcess(), reinterpret_cast<DWORD64>(address), &line_offset, &line) != FALSE) {
-            info.file = copy_temporary(line.FileName);
-            info.line = line.LineNumber;
+        windows::Line_Info line;
+        line.struct_size = sizeof(line);
+        windows::Dword line_offset = 0;
+        if (::SymGetLineFromAddr64(process, pc, &line_offset, &line)) {
+            info.file = copy_temporary(line.file_name);
+            info.line = line.line_number;
         }
     }
 
-    HMODULE module = nullptr;
-    if (GetModuleHandleExA(
-                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                static_cast<const char *>(address),
-                &module) != FALSE) {
+    windows::Handle module = nullptr;
+    constexpr auto FLAGS = windows::GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                           windows::GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+    if (::GetModuleHandleExA(FLAGS, static_cast<const char *>(address), &module)) {
         char path[1024] = {};
-        const DWORD length = GetModuleFileNameA(module, path, static_cast<DWORD>(sizeof(path)));
+        const auto length = ::GetModuleFileNameA(module, path, sizeof(path));
         if (length > 0 && length < sizeof(path)) {
             info.module = module_tail(copy_temporary(path));
         }
