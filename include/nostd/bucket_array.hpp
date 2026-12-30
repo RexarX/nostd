@@ -11,6 +11,7 @@
 #include <nostd/sort.hpp>
 #include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
+#include <nostd/mem/common.hpp>
 #include <nostd/detail/format_string.hpp>
 #include <nostd/detail/slice_type.hpp>
 
@@ -46,6 +47,12 @@ struct Bucket_Array {
     [[nodiscard]] constexpr const T &operator[](usize index) const noexcept;
     [[nodiscard]] constexpr T &operator[](Bucket_Locator locator) noexcept;
     [[nodiscard]] constexpr const T &operator[](Bucket_Locator locator) const noexcept;
+};
+
+template <Is_Trivial_Value T>
+struct Bucket_Array_Pop_Result {
+    T value     = {};
+    bool popped = false;
 };
 
 template <typename T>
@@ -106,32 +113,95 @@ constexpr void fill(Bucket_Array<T> *array, const T &value) noexcept {
     }
 }
 
+// Capacity counts element slots, rounded up to whole buckets.
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool try_reserve(Bucket_Array<T> *array, usize capacity) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (capacity <= array->occupied.size) return true;
+    if (array->bucket_size == 0) return false;
+
+    const usize count = 1 + (capacity - 1) / array->bucket_size;
+    usize slots       = 0;
+    if (!try_multiply(&slots, count, array->bucket_size) || slots > USIZE_MAX / sizeof(T)) return false;
+
+    auto *buckets = &array->buckets;
+    if (count > buckets->capacity) {
+        const usize grown = grow_capacity(buckets->capacity, count, ARRAY_MIN_CAPACITY);
+        if (grown > USIZE_MAX / sizeof(Bucket<T>) || !try_reserve(buckets, grown)) return false;
+    }
+    const usize bits = get_capacity(array->occupied);
+    if (slots > bits) {
+        const usize grown = grow_capacity(bits, slots, ARRAY_MIN_CAPACITY * 8);
+        if (!try_reserve(&array->occupied, grown)) return false;
+    }
+
+    // Link new buckets only after every allocation succeeds.
+    const usize start = buckets->size;
+    for (usize index = start; index < count; index += 1) {
+        T *data = any_allocate_array<T>(buckets->allocator, array->bucket_size);
+        if (data == nullptr) [[unlikely]] {
+            while (buckets->size > start) {
+                any_free_array(buckets->allocator, pop(buckets).data);
+            }
+            return false;
+        }
+        append(buckets, Bucket<T>{.data = data, .next_free = index + 1 < count ? index + 2 : 0});
+    }
+
+    resize(&array->occupied, slots);
+    usize *link = &array->first_free;
+    while (*link != 0) {
+        link = &(*buckets)[*link - 1].next_free;
+    }
+    *link = start + 1;
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr void reserve(Bucket_Array<T> *array, usize capacity) noexcept {
+    if (try_reserve(array, capacity)) [[likely]] {
+        return;
+    }
+    if (array->bucket_size == 0) [[unlikely]] {
+        NOSTD_ASSERT(false, "Bucket size must be greater than 0!");
+        NOSTD_PANIC("Bucket size must be greater than 0!");
+    }
+    NOSTD_PANIC("Bucket allocation failed!");
+}
+
 template <typename T>
 concept Is_Bucket_Output = Is_Same<T, Bucket_Locator *> || Is_Same<T, usize *> || Is_Same<T, decltype(nullptr)>;
 
-template <Is_Trivial_Value T, Is_Bucket_Output Output = Bucket_Locator *>
-constexpr T *add(Bucket_Array<T> *array, const T &value, Output output = nullptr) noexcept {
+namespace detail {
+
+template <Is_Trivial_Value T>
+constexpr T *occupy_bucket_slot(Bucket_Array<T> *array, Bucket_Locator locator, const T &value) noexcept {
     NOSTD_ASSERT(array != nullptr);
 
-    if (array->first_free == 0) {
-        if (array->bucket_size == 0) [[unlikely]] {
-            NOSTD_ASSERT(false, "Bucket size must be greater than 0!");
-            NOSTD_PANIC("Bucket size must be greater than 0!");
-            return nullptr;
+    auto *bucket = &array->buckets[locator.bucket_index];
+    bucket->data[locator.slot_index] = value;
+    set_bit(&array->occupied, locator.bucket_index * array->bucket_size + locator.slot_index);
+    if (bucket->first_free == locator.slot_index) bucket->first_free += 1;
+    bucket->size += 1;
+    array->size += 1;
+    if (bucket->size == array->bucket_size) {
+        // Explicit insertion can fill a bucket anywhere in the free list.
+        usize *link = &array->first_free;
+        while (*link != locator.bucket_index + 1) {
+            link = &array->buckets[*link - 1].next_free;
         }
-
-        const usize slots = checked_add(array->occupied.size, array->bucket_size);
-        detail::remember_allocator(&array->buckets);
-        T *data = any_allocate_array<T>(array->buckets.allocator, array->bucket_size);
-        if (data == nullptr) [[unlikely]] {
-            NOSTD_PANIC("Bucket allocation failed!");
-            return nullptr;
-        }
-
-        resize(&array->occupied, slots);
-        append(&array->buckets, Bucket<T>{.data = data});
-        array->first_free = array->buckets.size;
+        *link = bucket->next_free;
     }
+    return &bucket->data[locator.slot_index];
+}
+
+} // namespace detail
+
+template <Is_Trivial_Value T, Is_Bucket_Output Output = Bucket_Locator *>
+constexpr T *append(Bucket_Array<T> *array, const T &value, Output output = nullptr) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
+    if (array->first_free == 0) reserve(array, checked_add(array->size, usize{1}));
 
     const usize index = array->first_free - 1;
     const usize base  = index * array->bucket_size;
@@ -142,36 +212,14 @@ constexpr T *add(Bucket_Array<T> *array, const T &value, Output output = nullptr
         NOSTD_PANIC("Bucket has no free slot!");
         return nullptr;
     }
-    bucket->data[slot] = value;
-    set_bit(&array->occupied, base + slot);
-    bucket->first_free = slot + 1;
-    bucket->size += 1;
-    array->size += 1;
-    if (bucket->size == array->bucket_size) array->first_free = bucket->next_free;
+    bucket->first_free = slot;
+    T *result = detail::occupy_bucket_slot(array, {index, slot}, value);
     if constexpr (Is_Same<Output, Bucket_Locator *>) {
         if (output != nullptr) *output = {index, slot};
     } else if constexpr (Is_Same<Output, usize *>) {
         if (output != nullptr) *output = base + slot;
     }
-    return &bucket->data[slot];
-}
-
-// Like Array's try_append, use only existing storage. Failure leaves output untouched.
-template <Is_Trivial_Value T, Is_Bucket_Output Output = Bucket_Locator *>
-[[nodiscard]] constexpr T *try_add(Bucket_Array<T> *array, const T &value, Output output = nullptr) noexcept {
-    NOSTD_ASSERT(array != nullptr);
-    if (array->first_free == 0) return nullptr;
-    return add(array, value, output);
-}
-
-template <Is_Trivial_Value T, Is_Bucket_Output Output = Bucket_Locator *>
-constexpr T *append(Bucket_Array<T> *array, const T &value, Output output = nullptr) noexcept {
-    return add(array, value, output);
-}
-
-template <Is_Trivial_Value T, Is_Bucket_Output Output = Bucket_Locator *>
-[[nodiscard]] constexpr bool try_append(Bucket_Array<T> *array, const T &value, Output output = nullptr) noexcept {
-    return try_add(array, value, output) != nullptr;
+    return result;
 }
 
 template <Is_Trivial_Value T>
@@ -179,17 +227,25 @@ constexpr void append(Bucket_Array<T> *array, Slice<const Identity<T>> values) n
     NOSTD_ASSERT(array != nullptr);
     NOSTD_ASSERT(values.data != nullptr || values.size == 0);
 
+    reserve(array, checked_add(array->size, values.size));
     for (usize index = 0; index < values.size; index += 1) {
-        add(array, values.data[index]);
+        append(array, values.data[index]);
     }
 }
 
+template <Is_Trivial_Value T, Is_Bucket_Output Output = Bucket_Locator *>
+constexpr T *try_append(Bucket_Array<T> *array, const T &value, Output output = nullptr) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (array->first_free == 0) return nullptr;
+    return append(array, value, output);
+}
+
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool try_append(Bucket_Array<T> *array, Slice<const Identity<T>> values) noexcept {
+constexpr bool try_append(Bucket_Array<T> *array, Slice<const Identity<T>> values) noexcept {
     NOSTD_ASSERT(array != nullptr);
     NOSTD_ASSERT(values.data != nullptr || values.size == 0);
-    if (values.size > array->occupied.size - array->size) return false;
 
+    if (values.size > array->occupied.size - array->size) return false;
     append(array, values);
     return true;
 }
@@ -205,10 +261,100 @@ template <Is_Trivial_Value T>
     return index < array.occupied.size && array.occupied[index];
 }
 
+// Insert into a vacant slot without changing any live locator.
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool try_remove(Bucket_Array<T> *array, Bucket_Locator locator) noexcept {
+constexpr T *try_insert(Bucket_Array<T> *array, Bucket_Locator locator, const T &value) noexcept {
     NOSTD_ASSERT(array != nullptr);
-    if (!is_valid(*array, locator)) return false;
+
+    if (locator.bucket_index >= array->buckets.size || locator.slot_index >= array->bucket_size) return nullptr;
+    if (array->occupied[locator.bucket_index * array->bucket_size + locator.slot_index]) return nullptr;
+    return detail::occupy_bucket_slot(array, locator, value);
+}
+
+template <Is_Trivial_Value T>
+constexpr T *try_insert(Bucket_Array<T> *array, usize index, const T &value) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (index >= array->occupied.size) return nullptr;
+    return try_insert(array, {index / array->bucket_size, index % array->bucket_size}, value);
+}
+
+template <Is_Trivial_Value T>
+constexpr T *insert(Bucket_Array<T> *array, Bucket_Locator locator, const T &value) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
+    if (locator.bucket_index == array->buckets.size && locator.slot_index == 0) {
+        reserve(array, checked_add(array->occupied.size, usize{1}));
+    }
+    T *result = try_insert(array, locator, value);
+    if (result == nullptr) [[unlikely]] {
+        NOSTD_ASSERT(false, "Bucket array slot (%, %) is not available!", locator.bucket_index, locator.slot_index);
+        NOSTD_PANIC("Bucket array slot is not available!");
+    }
+    return result;
+}
+
+template <Is_Trivial_Value T>
+constexpr T *insert(Bucket_Array<T> *array, usize index, const T &value) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (array->bucket_size == 0) [[unlikely]] {
+        NOSTD_ASSERT(false, "Bucket size must be greater than 0!");
+        NOSTD_PANIC("Bucket size must be greater than 0!");
+    }
+
+    return insert(array, {index / array->bucket_size, index % array->bucket_size}, value);
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_insert(Bucket_Array<T> *array, usize index, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
+    if (index > array->occupied.size || values.size > array->occupied.size - index) return false;
+    for (usize offset = 0; offset < values.size; offset += 1) {
+        if (array->occupied[index + offset]) return false;
+    }
+    for (usize offset = 0; offset < values.size; offset += 1) {
+        insert(array, index + offset, values[offset]);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_insert(Bucket_Array<T> *array, Bucket_Locator locator, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (locator.bucket_index >= array->buckets.size || locator.slot_index >= array->bucket_size) return false;
+    return try_insert(array, locator.bucket_index * array->bucket_size + locator.slot_index, values);
+}
+
+template <Is_Trivial_Value T>
+constexpr void insert(Bucket_Array<T> *array, usize index, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
+    if (index <= array->occupied.size) {
+        reserve(array, checked_add(index, values.size));
+        if (try_insert(array, index, values)) return;
+    }
+    NOSTD_ASSERT(false, "Bucket array range (index: %, count: %) is not available!", index, values.size);
+    NOSTD_PANIC("Bucket array range is not available!");
+}
+
+template <Is_Trivial_Value T>
+constexpr void insert(Bucket_Array<T> *array, Bucket_Locator locator, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
+    if (locator.bucket_index > array->buckets.size || locator.slot_index >= array->bucket_size ||
+            (locator.bucket_index == array->buckets.size && locator.slot_index != 0)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Invalid bucket array slot (%, %)!", locator.bucket_index, locator.slot_index);
+        NOSTD_PANIC("Invalid bucket array slot!");
+    }
+    insert(array, locator.bucket_index * array->bucket_size + locator.slot_index, values);
+}
+
+namespace detail {
+
+template <Is_Trivial_Value T>
+constexpr void release_bucket_slot(Bucket_Array<T> *array, Bucket_Locator locator) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    NOSTD_ASSERT(is_valid(*array, locator));
 
     auto *bucket = &array->buckets[locator.bucket_index];
     if (bucket->size == array->bucket_size) {
@@ -219,24 +365,185 @@ template <Is_Trivial_Value T>
     if (locator.slot_index < bucket->first_free) bucket->first_free = locator.slot_index;
     bucket->size -= 1;
     array->size -= 1;
+}
+
+} // namespace detail
+
+template <Is_Trivial_Value T>
+constexpr bool try_remove_unordered(Bucket_Array<T> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
+    if (index > array->occupied.size || count > array->occupied.size - index) return false;
+    for (usize offset = 0; offset < count; offset += 1) {
+        if (!array->occupied[index + offset]) return false;
+    }
+    for (usize offset = 0; offset < count; offset += 1) {
+        const usize slot = index + offset;
+        detail::release_bucket_slot(array, {slot / array->bucket_size, slot % array->bucket_size});
+    }
     return true;
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool try_remove(Bucket_Array<T> *array, usize index) noexcept {
+constexpr bool try_remove_unordered(
+        Bucket_Array<T> *array,
+        Bucket_Locator locator,
+        usize count = 1) noexcept {
     NOSTD_ASSERT(array != nullptr);
-    if (index >= array->occupied.size) return false;
-    return try_remove(array, {index / array->bucket_size, index % array->bucket_size});
+
+    if (count == 1) {
+        if (!is_valid(*array, locator)) return false;
+        detail::release_bucket_slot(array, locator);
+        return true;
+    }
+    if (locator.bucket_index >= array->buckets.size || locator.slot_index >= array->bucket_size) return false;
+    return try_remove_unordered(array, locator.bucket_index * array->bucket_size + locator.slot_index, count);
 }
 
 template <Is_Trivial_Value T>
-constexpr bool remove(Bucket_Array<T> *array, Bucket_Locator locator) noexcept {
-    return try_remove(array, locator);
+constexpr void remove_unordered(
+        Bucket_Array<T> *array,
+        Bucket_Locator locator,
+        usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (!try_remove_unordered(array, locator, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Bucket array slot (%, %) is not occupied!", locator.bucket_index, locator.slot_index);
+        NOSTD_PANIC("Bucket array slot is not occupied!");
+    }
 }
 
 template <Is_Trivial_Value T>
-constexpr bool remove(Bucket_Array<T> *array, usize index) noexcept {
-    return try_remove(array, index);
+constexpr void remove_unordered(Bucket_Array<T> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (!try_remove_unordered(array, index, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Bucket array index (%) is not occupied!", index);
+        NOSTD_PANIC("Bucket array index is not occupied!");
+    }
+}
+
+// Leaving a hole preserves both iteration order and every other locator.
+template <Is_Trivial_Value T>
+constexpr bool try_remove_ordered(
+        Bucket_Array<T> *array,
+        Bucket_Locator locator,
+        usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    return try_remove_unordered(array, locator, count);
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_remove_ordered(Bucket_Array<T> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    return try_remove_unordered(array, index, count);
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove_ordered(Bucket_Array<T> *array, Bucket_Locator locator, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    remove_unordered(array, locator, count);
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove_ordered(Bucket_Array<T> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    remove_unordered(array, index, count);
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_remove(Bucket_Array<T> *array, Bucket_Locator locator, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    return try_remove_unordered(array, locator, count);
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_remove(Bucket_Array<T> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    return try_remove_unordered(array, index, count);
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove(Bucket_Array<T> *array, Bucket_Locator locator, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    remove_unordered(array, locator, count);
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove(Bucket_Array<T> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    remove_unordered(array, index, count);
+}
+
+// Pop the last element in iteration order, skipping holes and empty buckets.
+template <Is_Trivial_Value T>
+constexpr T pop(Bucket_Array<T> *array) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (array->size == 0) [[unlikely]] {
+        NOSTD_ASSERT(false, "Bucket array is empty!");
+        NOSTD_PANIC("Bucket array is empty!");
+    }
+
+    auto last = end(*array);
+    --last;
+    T value = *last;
+    remove(array, last.locator);
+    return value;
+}
+
+template <Is_Trivial_Value T>
+constexpr auto try_pop(Bucket_Array<T> *array) noexcept -> Bucket_Array_Pop_Result<T> {
+    NOSTD_ASSERT(array != nullptr);
+    if (array->size == 0) return {};
+    return {
+        .value = pop(array),
+        .popped = true
+    };
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_pop(Bucket_Array<T> *array, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    NOSTD_ASSERT(output.data != nullptr || output.size == 0);
+
+    if (output.size > array->size) return false;
+    auto last = end(*array);
+    for (usize index = 0; index < output.size; index += 1) {
+        --last;
+        output.data[index] = *last;
+        detail::release_bucket_slot(array, last.locator);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr void pop(Bucket_Array<T> *array, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    NOSTD_ASSERT(output.data != nullptr || output.size == 0);
+    if (!try_pop(array, output)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from bucket array!", output.size);
+        NOSTD_PANIC("Not enough elements in bucket array!");
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_pop(Bucket_Array<T> *array, usize count) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
+    if (count > array->size) return false;
+    auto last = end(*array);
+    for (usize index = 0; index < count; index += 1) {
+        --last;
+        detail::release_bucket_slot(array, last.locator);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr void pop(Bucket_Array<T> *array, usize count) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (!try_pop(array, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from bucket array!", count);
+        NOSTD_PANIC("Not enough elements in bucket array!");
+    }
 }
 
 template <Is_Trivial_Value T>
@@ -270,6 +577,7 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr T *find(Bucket_Array<T> *array, Bucket_Locator locator) noexcept {
+    NOSTD_ASSERT(array != nullptr);
     return try_get(array, locator);
 }
 
@@ -280,6 +588,7 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr T *find(Bucket_Array<T> *array, usize index) noexcept {
+    NOSTD_ASSERT(array != nullptr);
     return try_get(array, index);
 }
 
@@ -290,6 +599,7 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr T *try_find(Bucket_Array<T> *array, Bucket_Locator locator) noexcept {
+    NOSTD_ASSERT(array != nullptr);
     return try_get(array, locator);
 }
 
@@ -300,6 +610,7 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr T *try_find(Bucket_Array<T> *array, usize index) noexcept {
+    NOSTD_ASSERT(array != nullptr);
     return try_get(array, index);
 }
 
@@ -575,6 +886,11 @@ template <Is_Trivial_Value T>
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr bool is_empty(const Bucket_Array<T> &array) noexcept {
     return array.size == 0;
+}
+
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool is_full(const Bucket_Array<T> &array) noexcept {
+    return array.first_free == 0;
 }
 
 template <Is_Trivial_Value T, typename U>

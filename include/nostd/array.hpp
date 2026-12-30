@@ -303,7 +303,7 @@ constexpr void reserve_extra(::nostd::Array<T, N> *array, usize extra) noexcept 
 
 // Both storage modes use only the space already available. A failed append writes nothing.
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] constexpr bool try_append(Array<T, N> *array, const T &value) noexcept {
+constexpr bool try_append(Array<T, N> *array, const T &value) noexcept {
     NOSTD_ASSERT(array != nullptr);
     if (array->size >= get_capacity(*array)) [[unlikely]] {
         return false;
@@ -315,9 +315,9 @@ template <Is_Trivial_Value T, usize N>
 }
 
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] constexpr bool try_append(Array<T, N> *array, Slice<const Identity<T>> values) noexcept {
+constexpr bool try_append(Array<T, N> *array, Slice<const Identity<T>> values) noexcept {
     NOSTD_ASSERT(array != nullptr);
-    NOSTD_ASSERT(values.data != nullptr || values.size == 0);
+
     const usize capacity = get_capacity(*array);
     NOSTD_ASSERT(array->size <= capacity, "Array size (%) exceeds capacity (%)!", array->size, capacity);
     if (values.size == 0) return true;
@@ -332,6 +332,8 @@ template <Is_Trivial_Value T, usize N>
 
 template <Is_Trivial_Value T, usize N>
 constexpr void append(Array<T, N> *array, const T &value) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
     if (try_append(array, value)) [[likely]] {
         return;
     }
@@ -349,6 +351,8 @@ constexpr void append(Array<T, N> *array, const T &value) noexcept {
 
 template <Is_Trivial_Value T, usize N>
 constexpr void append(Array<T, N> *array, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+
     if (try_append(array, values)) [[likely]] {
         return;
     }
@@ -372,7 +376,7 @@ constexpr void append(Array<T, N> *array, Slice<const Identity<T>> values) noexc
 }
 
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] constexpr T *append_uninitialized(Array<T, N> *array, usize count) noexcept {
+constexpr T *append_uninitialized(Array<T, N> *array, usize count) noexcept {
     NOSTD_ASSERT(array != nullptr);
     if (count == 0) [[unlikely]] {
         return array->data + array->size;
@@ -400,31 +404,100 @@ constexpr void insert(Array<T, N> *array, usize index, const T &value) noexcept 
 }
 
 template <Is_Trivial_Value T, usize N>
-constexpr void remove_ordered(Array<T, N> *array, usize index) noexcept {
+constexpr void insert(Array<T, N> *array, usize index, Slice<const Identity<T>> values) noexcept {
     NOSTD_ASSERT(array != nullptr);
-    if (array->size == 0 || index >= array->size) [[unlikely]] {
+    if (index > array->size) [[unlikely]] {
         NOSTD_ASSERT(false, "Array index (%) is out of bounds (size: %)!", index, array->size);
         NOSTD_PANIC("Array index is out of bounds!");
     }
+    if (values.size == 0) return;
 
-    shift(array->data + index + 1, array->size - index - 1, -1);
-    array->size -= 1;
-}
-
-template <Is_Trivial_Value T, usize N>
-constexpr void remove_unordered(Array<T, N> *array, usize index) noexcept {
-    NOSTD_ASSERT(array != nullptr);
-    if (array->size == 0 || index >= array->size) [[unlikely]] {
-        NOSTD_ASSERT(false, "Array index (%) is out of bounds (size: %)!", index, array->size);
-        NOSTD_PANIC("Array index is out of bounds!");
+    // Append first when the source would move during growth or shifting.
+    if (index == array->size || elements_overlap(array->data, get_capacity(*array), values.data, values.size)) {
+        append(array, values);
+        detail::rotate_right(array->data + index, array->size - index, values.size);
+        return;
     }
-
-    array->size -= 1;
-    array->data[index] = array->data[array->size];
+    detail::reserve_extra(array, values.size);
+    move(array->data + index + values.size, array->data + index, array->size - index);
+    copy(array->data + index, values.data, values.size);
+    array->size += values.size;
 }
 
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] constexpr T pop(Array<T, N> *array) noexcept {
+constexpr bool try_insert(Array<T, N> *array, usize index, const T &value) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (index > array->size || array->size >= get_capacity(*array)) return false;
+
+    insert(array, index, value);
+    return true;
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_insert(Array<T, N> *array, usize index, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (index > array->size || values.size > get_capacity(*array) - array->size) return false;
+
+    insert(array, index, values);
+    return true;
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_remove_ordered(Array<T, N> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (index > array->size || count > array->size - index) return false;
+    if (count == 0) return true;
+
+    array->size -= count;
+    move(array->data + index, array->data + index + count, array->size - index);
+    return true;
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void remove_ordered(Array<T, N> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (!try_remove_ordered(array, index, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Array range (index: %, count: %) is out of bounds (size: %)!", index, count, array->size);
+        NOSTD_PANIC("Array range is out of bounds!");
+    }
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_remove_unordered(Array<T, N> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (index > array->size || count > array->size - index) return false;
+    if (count == 0) return true;
+
+    const usize tail  = array->size - index - count;
+    const usize moved = tail < count ? tail : count;
+    if (moved != 0) copy(array->data + index, array->data + array->size - moved, moved);
+    array->size -= count;
+    return true;
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void remove_unordered(Array<T, N> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (!try_remove_unordered(array, index, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Array range (index: %, count: %) is out of bounds (size: %)!", index, count, array->size);
+        NOSTD_PANIC("Array range is out of bounds!");
+    }
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void remove(Array<T, N> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    remove_unordered(array, index, count);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_remove(Array<T, N> *array, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    return try_remove_unordered(array, index, count);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr T pop(Array<T, N> *array) noexcept {
     NOSTD_ASSERT(array != nullptr);
     if (array->size == 0) [[unlikely]] {
         NOSTD_ASSERT(false, "Array is empty!");
@@ -436,13 +509,53 @@ template <Is_Trivial_Value T, usize N>
 }
 
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] constexpr auto try_pop(Array<T, N> *array) noexcept -> Array_Pop_Result<T> {
+constexpr void pop(Array<T, N> *array, usize count) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (!try_pop(array, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from array!", count);
+        NOSTD_PANIC("Not enough elements in array!");
+    }
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void pop(Array<T, N> *array, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    NOSTD_ASSERT(output.data != nullptr || output.size == 0);
+    if (!try_pop(array, output)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from array!", output.size);
+        NOSTD_PANIC("Not enough elements in array!");
+    }
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr auto try_pop(Array<T, N> *array) noexcept -> Array_Pop_Result<T> {
     NOSTD_ASSERT(array != nullptr);
     if (array->size == 0) return {};
     return {
         .value = pop(array),
         .popped = true
     };
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_pop(Array<T, N> *array, usize count) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    if (count > array->size) return false;
+
+    array->size -= count;
+    return true;
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_pop(Array<T, N> *array, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(array != nullptr);
+    NOSTD_ASSERT(output.data != nullptr || output.size == 0);
+
+    if (output.size > array->size) return false;
+    for (usize index = 0; index < output.size; index += 1) {
+        output.data[index] = pop(array);
+    }
+    return true;
 }
 
 template <Is_Trivial_Value T, usize N>
@@ -495,6 +608,7 @@ template <Is_Trivial_Value T, usize N>
     NOSTD_ASSERT(array != nullptr);
     if (index >= array->size) return nullptr;
     if constexpr (N == 0) NOSTD_ASSERT(array->data != nullptr);
+
     return array->data + index;
 }
 
@@ -507,6 +621,7 @@ template <Is_Trivial_Value T, usize N>
 
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] constexpr T *get_first(Array<T, N> *array) noexcept {
+    NOSTD_ASSERT(array != nullptr);
     return try_get(array, 0);
 }
 

@@ -11,6 +11,7 @@
 #include <nostd/mem/allocator.hpp>
 #include <nostd/detail/format_string.hpp>
 #include <nostd/detail/hash_slots.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -25,7 +26,7 @@ struct Hash_Set_Entry {
 // `slots` is the probe table: 0 is empty, 1 is removed, and any other value is
 // entry_index + 2. Hash and Equal are stateless function objects; the defaults
 // call hash() and ==. find, contains, and remove accept any query type that Hash
-// and Equal accept. add stores a K.
+// and Equal accept. add replaces an equivalent key. try_add leaves it intact.
 // Add, remove, and sort invalidate pointers from find. None of them are safe
 // during iteration: add can reallocate, remove moves the last entry into the hole,
 // and sort reorders the entries.
@@ -89,39 +90,130 @@ constexpr void clear(Hash_Set<K, Hash, Equal> *set) noexcept {
 
 template <Is_Trivial_Value K, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+[[nodiscard]] constexpr bool try_reserve(Hash_Set<K, Hash, Equal> *set, usize count) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    return detail::try_reserve_hash_storage(&set->entries, &set->slots, &set->slots_filled, count);
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
 constexpr void reserve(Hash_Set<K, Hash, Equal> *set, usize count) noexcept {
     NOSTD_ASSERT(set != nullptr);
-    detail::reserve_hash_storage(&set->entries, &set->slots, &set->slots_filled, count);
+    if (!try_reserve(set, count)) [[unlikely]] {
+        NOSTD_PANIC("Hash set allocation failed!");
+    }
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+[[nodiscard]] constexpr bool try_shrink_to_fit(Hash_Set<K, Hash, Equal> *set) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    return detail::try_shrink_hash_storage(&set->entries, &set->slots, &set->slots_filled);
 }
 
 template <Is_Trivial_Value K, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
 constexpr void shrink_to_fit(Hash_Set<K, Hash, Equal> *set) noexcept {
     NOSTD_ASSERT(set != nullptr);
-    detail::shrink_hash_storage(&set->entries, &set->slots, &set->slots_filled);
+    if (!try_shrink_to_fit(set)) [[unlikely]] {
+        NOSTD_PANIC("Hash set allocation failed!");
+    }
 }
+
+namespace detail {
 
 template <Is_Trivial_Value K, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-[[nodiscard]] constexpr bool add(Hash_Set<K, Hash, Equal> *set, const Identity<K> &key) noexcept {
+[[nodiscard]] constexpr const K *write_set_key(
+        Hash_Set<K, Hash, Equal> *set,
+        const Identity<K> &key,
+        bool overwrite) noexcept {
     NOSTD_ASSERT(set != nullptr);
 
     const K saved_key = key;
-    const auto spot = detail::find_write_spot(&set->entries, &set->slots, &set->slots_filled, saved_key, Hash{}, Equal{});
-    if (spot.found) return false;
+    const auto spot   = find_write_spot(&set->entries, &set->slots, &set->slots_filled, saved_key, Hash{}, Equal{});
+    if (spot.found) {
+        if (!overwrite) return nullptr;
+        set->entries.data[spot.entry].key = saved_key;
+        return &set->entries.data[spot.entry].key;
+    }
 
     Hash_Set_Entry<K> entry;
     entry.hash = spot.hash;
     entry.slot = spot.slot;
     entry.key  = saved_key;
-    detail::place_entry(&set->entries, &set->slots, &set->slots_filled, entry, spot.reused_tombstone);
-    return true;
+    const u32 index = place_entry(
+            &set->entries, &set->slots, &set->slots_filled, entry, spot.reused_tombstone);
+    return &set->entries.data[index].key;
+}
+
+} // namespace detail
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr const K *add(Hash_Set<K, Hash, Equal> *set, const Identity<K> &key) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    return detail::write_set_key(set, key, true);
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr void add(
+        Hash_Set<K, Hash, Equal> *set,
+        Slice<const Identity<K>> keys) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    for (const auto &key : keys) {
+        add(set, key);
+    }
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+[[nodiscard]] constexpr bool try_add(Hash_Set<K, Hash, Equal> *set, const Identity<K> &key) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    return detail::write_set_key(set, key, false) != nullptr;
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr usize try_add(
+        Hash_Set<K, Hash, Equal> *set,
+        Slice<const Identity<K>> keys) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+
+    usize added = 0;
+    for (const auto &key : keys) {
+        if (try_add(set, key)) added += 1;
+    }
+    return added;
 }
 
 template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
-             Is_Equal_Function<Equal, K, U>
-[[nodiscard]] constexpr bool remove(Hash_Set<K, Hash, Equal> *set, const U &key) noexcept {
+             Is_Equal_Function<Equal, K, U> && (!requires(const U &keys) { Slice<const K>{keys}; })
+constexpr void remove(Hash_Set<K, Hash, Equal> *set, const U &key) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    if (!try_remove(set, key)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Hash set does not contain the key!");
+        NOSTD_PANIC("Hash set does not contain the key!");
+    }
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr void remove(
+        Hash_Set<K, Hash, Equal> *set,
+        Slice<const Identity<K>> keys) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    for (const auto &key : keys) {
+        remove(set, key);
+    }
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
+             Is_Equal_Function<Equal, K, U> && (!requires(const U &keys) { Slice<const K>{keys}; })
+constexpr bool try_remove(Hash_Set<K, Hash, Equal> *set, const U &key) noexcept {
     NOSTD_ASSERT(set != nullptr);
     if (set->slots.size == 0) return false;
 
@@ -136,46 +228,42 @@ template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
     return true;
 }
 
-template <Is_Trivial_Value K, typename Hash, typename Equal, typename Less>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Less_Function<Less, K>
-constexpr void sort(
-        Hash_Set<K, Hash, Equal> *set,
-        const Less &less,
-        Allocator allocator = get_allocator()) noexcept {
-    NOSTD_ASSERT(set != nullptr);
-    if (set->entries.size <= 1) return;
-
-    const detail::Hash_Entry_Less<Less> by_key = {.less = less};
-    sort(&set->entries, by_key, allocator);
-    detail::update_entry_indices(set->entries, &set->slots);
-}
-
 template <Is_Trivial_Value K, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-constexpr void sort(Hash_Set<K, Hash, Equal> *set, Allocator allocator = get_allocator()) noexcept {
-    static_assert(Is_Less_Comparable<K>, "sort() expects the key type to support <!");
-    sort(set, detail::Hash_Key_Less{}, allocator);
-}
-
-template <Is_Trivial_Value K, typename Hash, typename Equal, typename Less>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Less_Function<Less, K>
-constexpr void stable_sort(
+constexpr usize try_remove(
         Hash_Set<K, Hash, Equal> *set,
-        const Less &less,
-        Allocator allocator = get_allocator()) noexcept {
+        Slice<const Identity<K>> keys) noexcept {
     NOSTD_ASSERT(set != nullptr);
-    if (set->entries.size <= 1) return;
 
-    const detail::Hash_Entry_Less<Less> by_key = {.less = less};
-    stable_sort(&set->entries, by_key, allocator);
-    detail::update_entry_indices(set->entries, &set->slots);
+    usize removed = 0;
+    for (const auto &key : keys) {
+        if (try_remove(set, key)) removed += 1;
+    }
+    return removed;
 }
 
-template <Is_Trivial_Value K, typename Hash, typename Equal>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-constexpr void stable_sort(Hash_Set<K, Hash, Equal> *set, Allocator allocator = get_allocator()) noexcept {
-    static_assert(Is_Less_Comparable<K>, "stable_sort() expects the key type to support <!");
-    stable_sort(set, detail::Hash_Key_Less{}, allocator);
+template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
+             Is_Equal_Function<Equal, K, U>
+[[nodiscard]] constexpr const K *find(Hash_Set<K, Hash, Equal> *set, const U &key) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    return find(static_cast<const Hash_Set<K, Hash, Equal> &>(*set), key);
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
+             Is_Equal_Function<Equal, K, U>
+[[nodiscard]] constexpr const K *find(const Hash_Set<K, Hash, Equal> &set, const U &key) noexcept {
+    if (set.slots.size == 0) return nullptr;
+
+    const auto found = detail::find_slot<Hash_Set_Entry<K>>(
+            set.entries,
+            set.slots,
+            detail::get_slot_hash(Hash{}, key),
+            key,
+            Equal{});
+    if (!found.found) return nullptr;
+    return &set.entries.data[found.entry].key;
 }
 
 template <typename Entry>
@@ -288,12 +376,6 @@ template <Is_Trivial_Value K, typename Left_Hash, typename Left_Equal, typename 
     return !(left == right);
 }
 
-template <Is_Trivial_Value K, typename Hash, typename Equal>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-[[nodiscard]] constexpr bool is_empty(const Hash_Set<K, Hash, Equal> &set) noexcept {
-    return set.entries.size == 0;
-}
-
 template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
              Is_Equal_Function<Equal, K, U>
@@ -306,6 +388,12 @@ template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
                    key,
                    Equal{})
             .found;
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+[[nodiscard]] constexpr bool is_empty(const Hash_Set<K, Hash, Equal> &set) noexcept {
+    return is_empty(set.entries);
 }
 
 template <Is_Trivial_Value K, typename Hash, typename Equal>
@@ -323,37 +411,6 @@ template <Is_Trivial_Value K, typename Hash, typename Equal, typename Less>
         if (less(set.entries.data[index].key, set.entries.data[index - 1].key)) return false;
     }
     return true;
-}
-
-template <Is_Trivial_Value K, typename Hash, typename Equal>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-[[nodiscard]] constexpr bool is_sorted(const Hash_Set<K, Hash, Equal> &set) noexcept {
-    static_assert(Is_Less_Comparable<K>, "is_sorted() expects the key type to support <!");
-    return is_sorted(set, detail::Hash_Key_Less{});
-}
-
-template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
-             Is_Equal_Function<Equal, K, U>
-[[nodiscard]] constexpr const K *find(Hash_Set<K, Hash, Equal> *set, const U &key) noexcept {
-    NOSTD_ASSERT(set != nullptr);
-    return find(static_cast<const Hash_Set<K, Hash, Equal> &>(*set), key);
-}
-
-template <Is_Trivial_Value K, typename Hash, typename Equal, typename U>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
-             Is_Equal_Function<Equal, K, U>
-[[nodiscard]] constexpr const K *find(const Hash_Set<K, Hash, Equal> &set, const U &key) noexcept {
-    if (set.slots.size == 0) return nullptr;
-
-    const auto found = detail::find_slot<Hash_Set_Entry<K>>(
-            set.entries,
-            set.slots,
-            detail::get_slot_hash(Hash{}, key),
-            key,
-            Equal{});
-    if (!found.found) return nullptr;
-    return &set.entries.data[found.entry].key;
 }
 
 template <Is_Trivial_Value K, typename Hash, typename Equal>
@@ -386,6 +443,55 @@ template <Is_Trivial_Value K, typename Hash, typename Equal>
     NOSTD_ASSERT(set.entries.data != nullptr || set.entries.size == 0);
     if (set.entries.data == nullptr) return {};
     return {.current = set.entries.data + set.entries.size};
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal, typename Less>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Less_Function<Less, K>
+constexpr void sort(
+        Hash_Set<K, Hash, Equal> *set,
+        const Less &less,
+        Allocator allocator = get_allocator()) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    if (set->entries.size <= 1) return;
+
+    const detail::Hash_Entry_Less<Less> by_key = {.less = less};
+    sort(&set->entries, by_key, allocator);
+    detail::update_entry_indices(set->entries, &set->slots);
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr void sort(Hash_Set<K, Hash, Equal> *set, Allocator allocator = get_allocator()) noexcept {
+    static_assert(Is_Less_Comparable<K>, "sort() expects the key type to support <!");
+    sort(set, detail::Hash_Key_Less{}, allocator);
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal, typename Less>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Less_Function<Less, K>
+constexpr void stable_sort(
+        Hash_Set<K, Hash, Equal> *set,
+        const Less &less,
+        Allocator allocator = get_allocator()) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    if (set->entries.size <= 1) return;
+
+    const detail::Hash_Entry_Less<Less> by_key = {.less = less};
+    stable_sort(&set->entries, by_key, allocator);
+    detail::update_entry_indices(set->entries, &set->slots);
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr void stable_sort(Hash_Set<K, Hash, Equal> *set, Allocator allocator = get_allocator()) noexcept {
+    static_assert(Is_Less_Comparable<K>, "stable_sort() expects the key type to support <!");
+    stable_sort(set, detail::Hash_Key_Less{}, allocator);
+}
+
+template <Is_Trivial_Value K, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+[[nodiscard]] constexpr bool is_sorted(const Hash_Set<K, Hash, Equal> &set) noexcept {
+    static_assert(Is_Less_Comparable<K>, "is_sorted() expects the key type to support <!");
+    return is_sorted(set, detail::Hash_Key_Less{});
 }
 
 template <Is_Trivial_Value K, typename Hash, typename Equal>

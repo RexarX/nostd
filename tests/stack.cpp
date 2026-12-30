@@ -43,29 +43,50 @@ constexpr int comptime_stack() noexcept {
     shrink_to_fit(&values);
     if (values.items.capacity != values.items.size || get_top(&values) == nullptr || *get_top(&values) != 8) return 0;
 
-    Stack<int> same;
+    Stack<int, 9> same;
     for (int item = 1; item <= 8; item += 1) {
         push(&same, item);
     }
     if (!(values == same) || hash(values) != hash(same)) return 0;
-    push(&same, 1);
+    if (!try_push(&same, 1)) return 0;
     if (values == same || hash(values) == hash(same)) return 0;
+    if (!is_full(same) || try_push(&same, 2)) return 0;
+    if (pop(&same) != 1 || is_full(same) || same != values) return 0;
 
     clear(&values);
     if (!is_empty(values) || get_top(&values) != nullptr) return 0;
     const Stack_Pop_Result<int> empty = try_pop(&values);
     if (empty.popped || !is_empty(values)) return 0;
     destroy(&values);
-    destroy(&same);
     return 1;
 }
 
 } // namespace
 
+static constexpr bool stack_batches() noexcept {
+    Stack<int, 4> stack;
+    constexpr int input[] = {1, 2, 3};
+    int output[3] = {};
+    push(&stack, input);
+    if (try_push(&stack, input) || !try_pop(&stack, output)) return false;
+    if (output[0] != 3 || output[2] != 1 || !is_empty(stack)) return false;
+    if (!try_push(&stack, input)) return false;
+    pop(&stack, output);
+    push(&stack, input);
+    if (try_pop(&stack, 4) || !try_pop(&stack, 2) || *get_top(&stack) != 1) return false;
+    pop(&stack, 1);
+    if (!is_empty(stack)) return false;
+    return true;
+}
+
+static_assert(stack_batches());
+
 void test_stack() {
+    CHECK(stack_batches());
     CHECK(comptime_stack() == 1);
     Stack<int> values;
     CHECK(is_empty(values));
+    CHECK(!try_push(&values, 1));
     CHECK(get_top(&values) == nullptr);
     CHECK(to_string_view(format<64>("%", values)) == "[]");
     CHECK(hash(values) == hash_range(static_cast<const int *>(nullptr), 0));
@@ -138,11 +159,11 @@ void test_stack() {
     destroy_temporary_storage();
 
     Stack<int> reserved;
-    reserve(&reserved, 4);
+    CHECK(try_reserve(&reserved, 4));
     CHECK(reserved.items.capacity >= 4);
     push(&reserved, 1);
     const usize capacity = reserved.items.capacity;
-    push(&reserved, 2);
+    CHECK(try_push(&reserved, 2));
     CHECK(reserved.items.capacity == capacity);
     destroy(&reserved);
 
@@ -152,7 +173,8 @@ void test_stack() {
     }
     CHECK(pop(&fitted) == 9);
     CHECK(fitted.items.capacity > fitted.items.size);
-    shrink_to_fit(&fitted);
+    CHECK(try_shrink_to_fit(&fitted));
+    CHECK(!try_push(&fitted, 0));
     CHECK(fitted.items.capacity == fitted.items.size);
     CHECK(*get_top(&fitted) == 8);
     clear(&fitted);

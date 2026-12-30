@@ -362,7 +362,10 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T, typename Less>
     requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr u32 find(const Red_Black_Tree<T> &tree, const T &value, const Less &less) noexcept {
+[[nodiscard]] constexpr u32 find(
+        const Red_Black_Tree<T> &tree,
+        const T &value,
+        const Less &less) noexcept {
     u32 current = tree.root;
     while (current != 0) {
         const T &current_value = tree.nodes.data[current].value;
@@ -463,6 +466,7 @@ constexpr void init_with_allocator(Red_Black_Tree<T> *tree, Allocator allocator 
 template <Is_Trivial_Value T>
 constexpr void destroy(Red_Black_Tree<T> *tree) noexcept {
     NOSTD_ASSERT(tree != nullptr);
+
     destroy(&tree->nodes);
     tree->size      = 0;
     tree->root      = 0;
@@ -480,46 +484,59 @@ constexpr void clear(Red_Black_Tree<T> *tree) noexcept {
 }
 
 template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool try_reserve(Red_Black_Tree<T> *tree, usize capacity) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    if (capacity == 0) return true;
+    usize slots = 0;
+    return capacity <= U32_MAX && try_add(&slots, capacity, usize{1}) && try_reserve(&tree->nodes, slots);
+}
+
+template <Is_Trivial_Value T>
 constexpr void reserve(Red_Black_Tree<T> *tree, usize capacity) noexcept {
     NOSTD_ASSERT(tree != nullptr);
-    if (capacity == 0) return;
-    if (capacity > U32_MAX) [[unlikely]] {
+
+    if (try_reserve(tree, capacity)) [[likely]] {
+        return;
+    }
+    if (capacity > U32_MAX || capacity == USIZE_MAX) [[unlikely]] {
         NOSTD_ASSERT(false, "Red-black tree capacity (%) exceeds u32!", capacity);
         NOSTD_PANIC("Red-black tree capacity exceeds u32!");
     }
-
-    usize slots = 0;
-    if (!try_add(&slots, capacity, usize{1})) [[unlikely]] {
-        NOSTD_PANIC("Red-black tree capacity exceeds u32!");
-    }
-    reserve(&tree->nodes, slots);
+    NOSTD_PANIC("Red-black tree allocation failed!");
 }
 
 // Drops spare slot storage. Live and free indices stay valid.
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool try_shrink_to_fit(Red_Black_Tree<T> *tree) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    return try_shrink_to_fit(&tree->nodes);
+}
+
 template <Is_Trivial_Value T>
 constexpr void shrink_to_fit(Red_Black_Tree<T> *tree) noexcept {
     NOSTD_ASSERT(tree != nullptr);
     shrink_to_fit(&tree->nodes);
 }
 
-template <Is_Trivial_Value T, typename Less>
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
     requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr Red_Black_Tree_Insert insert(
+constexpr Red_Black_Tree_Insert insert(
         Red_Black_Tree<T> *tree,
         const T &value,
-        const Less &less) noexcept {
+        const Less &less = {}) noexcept {
     NOSTD_ASSERT(tree != nullptr);
 
     const T saved = value;
     if (tree->root == 0) {
-        const u32 index                  = detail::acquire(tree);
-        Red_Black_Tree_Node<T> *nodes    = tree->nodes.data;
-        nodes[index].value               = saved;
-        nodes[index].left                = 0;
-        nodes[index].right               = 0;
-        nodes[index].parent              = 0;
-        nodes[index].color               = Red_Black_Color::BLACK;
-        tree->root                       = index;
+        const u32 index               = detail::acquire(tree);
+        Red_Black_Tree_Node<T> *nodes = tree->nodes.data;
+        nodes[index].value            = saved;
+        nodes[index].left             = 0;
+        nodes[index].right            = 0;
+        nodes[index].parent           = 0;
+        nodes[index].color            = Red_Black_Color::BLACK;
+        tree->root                    = index;
         tree->size += 1;
         return {
             .node = index,
@@ -564,18 +581,59 @@ template <Is_Trivial_Value T, typename Less>
     };
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr Red_Black_Tree_Insert insert(Red_Black_Tree<T> *tree, const T &value) noexcept {
-    return insert(tree, value, detail::Red_Black_Less_Than{});
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr usize insert(
+        Red_Black_Tree<T> *tree,
+        Slice<const Identity<T>> values,
+        const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    usize inserted = 0;
+    for (const T &value : values) {
+        if (insert(tree, value, less).inserted) inserted += 1;
+    }
+    return inserted;
+}
+
+// Use only existing slots. A duplicate still reports its node when the tree is full.
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr Red_Black_Tree_Insert try_insert(
+        Red_Black_Tree<T> *tree,
+        const T &value,
+        const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    const auto &nodes = tree->nodes;
+    if (tree->free_head == 0 && (nodes.capacity < 2 || nodes.size >= nodes.capacity || nodes.size > U32_MAX)) {
+        return {.node = detail::find(*tree, value, less)};
+    }
+    return insert(tree, value, less);
+}
+
+// Count new nodes. try_insert stops when no free or reserved slot remains.
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr usize try_insert(
+        Red_Black_Tree<T> *tree,
+        Slice<const Identity<T>> values,
+        const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    usize inserted = 0;
+    for (const T &value : values) {
+        const auto result = try_insert(tree, value, less);
+        if (result.node == 0) break;
+        if (result.inserted) inserted += 1;
+    }
+    return inserted;
 }
 
 template <Is_Trivial_Value T>
-constexpr void remove_node(Red_Black_Tree<T> *tree, u32 node) noexcept {
+constexpr bool try_remove_node(Red_Black_Tree<T> *tree, u32 node) noexcept {
     NOSTD_ASSERT(tree != nullptr);
-    NOSTD_ASSERT(is_live_node(*tree, node), "Red-black tree node (%) is not in the tree!", node);
-    if (node == 0 || tree->nodes.data == nullptr || node >= tree->nodes.size) [[unlikely]] {
-        NOSTD_PANIC("Red-black tree node is not in the tree!");
-    }
+    if (!is_live_node(*tree, node)) return false;
 
     Red_Black_Tree_Node<T> *nodes  = tree->nodes.data;
     u32 replaced                   = node;
@@ -609,23 +667,79 @@ constexpr void remove_node(Red_Black_Tree<T> *tree, u32 node) noexcept {
     if (replaced_color == Red_Black_Color::BLACK) detail::delete_fixup(tree, child);
     detail::release(tree, node);
     detail::reset_sentinel(tree);
-}
-
-template <Is_Trivial_Value T, typename Less>
-    requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr bool remove(Red_Black_Tree<T> *tree, const T &value, const Less &less) noexcept {
-    NOSTD_ASSERT(tree != nullptr);
-
-    const T saved  = value;
-    const u32 node = detail::find(*tree, saved, less);
-    if (node == 0) return false;
-    remove_node(tree, node);
     return true;
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool remove(Red_Black_Tree<T> *tree, const T &value) noexcept {
-    return remove(tree, value, detail::Red_Black_Less_Than{});
+constexpr void remove_node(Red_Black_Tree<T> *tree, u32 node) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    if (!try_remove_node(tree, node)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Red-black tree node (%) is not in the tree!", node);
+        NOSTD_PANIC("Red-black tree node is not in the tree!");
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove_nodes(Red_Black_Tree<T> *tree, Slice<const u32> nodes) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    for (const u32 node : nodes) {
+        remove_node(tree, node);
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr usize try_remove_nodes(Red_Black_Tree<T> *tree, Slice<const u32> nodes) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    usize removed = 0;
+    for (const u32 node : nodes) {
+        if (try_remove_node(tree, node)) removed += 1;
+    }
+    return removed;
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr bool try_remove(Red_Black_Tree<T> *tree, const T &value, const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    return try_remove_node(tree, detail::find(*tree, value, less));
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr void remove(Red_Black_Tree<T> *tree, const T &value, const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    if (!try_remove(tree, value, less)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Red-black tree does not contain the value!");
+        NOSTD_PANIC("Red-black tree does not contain the value!");
+    }
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr usize try_remove(
+        Red_Black_Tree<T> *tree,
+        Slice<const Identity<T>> values,
+        const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    usize removed = 0;
+    for (const T &value : values) {
+        if (try_remove(tree, value, less)) removed += 1;
+    }
+    return removed;
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr void remove(
+        Red_Black_Tree<T> *tree,
+        Slice<const Identity<T>> values,
+        const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    for (const T &value : values) {
+        remove(tree, value, less);
+    }
 }
 
 template <Is_Trivial_Value T>
@@ -748,7 +862,10 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
     requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr usize count(const Red_Black_Tree<T> &tree, const Identity<T> &value, const Less &less = {}) noexcept {
+[[nodiscard]] constexpr usize count(
+        const Red_Black_Tree<T> &tree,
+        const Identity<T> &value,
+        const Less &less = {}) noexcept {
     return contains(tree, value, less) ? 1 : 0;
 }
 
@@ -778,20 +895,18 @@ template <Is_Trivial_Value T>
     return tree.size == 0;
 }
 
-template <Is_Trivial_Value T, typename Less>
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
     requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr bool contains(const Red_Black_Tree<T> &tree, const T &value, const Less &less) noexcept {
+[[nodiscard]] constexpr bool contains(
+        const Red_Black_Tree<T> &tree,
+        const T &value,
+        const Less &less = {}) noexcept {
     return detail::find(tree, value, less) != 0;
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool contains(const Red_Black_Tree<T> &tree, const T &value) noexcept {
-    return contains(tree, value, detail::Red_Black_Less_Than{});
-}
-
-template <Is_Trivial_Value T, typename Less>
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
     requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr bool is_valid(const Red_Black_Tree<T> &tree, const Less &less) noexcept {
+[[nodiscard]] constexpr bool is_valid(const Red_Black_Tree<T> &tree, const Less &less = {}) noexcept {
     if (tree.nodes.size == 0) return tree.size == 0 && tree.root == 0 && tree.free_head == 0;
     const auto &sentinel = tree.nodes.data[0];
     if (sentinel.color != Red_Black_Color::BLACK || sentinel.parent != 0 || sentinel.left != 0 || sentinel.right != 0) {
@@ -828,33 +943,22 @@ template <Is_Trivial_Value T, typename Less>
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool is_valid(const Red_Black_Tree<T> &tree) noexcept {
-    return is_valid(tree, detail::Red_Black_Less_Than{});
-}
-
-template <Is_Trivial_Value T>
 [[nodiscard]] constexpr bool is_live_node(const Red_Black_Tree<T> &tree, u32 node) noexcept {
     if (node == 0 || tree.nodes.data == nullptr || node >= tree.nodes.size || tree.root == 0) return false;
 
-    u32 current = detail::get_leftmost(tree, tree.root);
-    usize steps = 0;
-    while (current != 0 && steps <= tree.size) {
-        if (current == node) return true;
-        current = detail::get_successor(tree, current);
-        steps += 1;
-    }
-    return false;
+    // Released nodes have no parent. Only the root can be live without one.
+    const u32 parent = tree.nodes.data[node].parent;
+    if (parent == 0) return node == tree.root;
+    return parent < tree.nodes.size && (tree.nodes.data[parent].left == node || tree.nodes.data[parent].right == node);
 }
 
-template <Is_Trivial_Value T, typename Less>
+template <Is_Trivial_Value T, typename Less = detail::Red_Black_Less_Than>
     requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr u32 find_node(const Red_Black_Tree<T> &tree, const T &value, const Less &less) noexcept {
+[[nodiscard]] constexpr u32 find_node(
+        const Red_Black_Tree<T> &tree,
+        const T &value,
+        const Less &less = {}) noexcept {
     return detail::find(tree, value, less);
-}
-
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr u32 find_node(const Red_Black_Tree<T> &tree, const T &value) noexcept {
-    return find_node(tree, value, detail::Red_Black_Less_Than{});
 }
 
 template <Is_Trivial_Value T>

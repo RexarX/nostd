@@ -68,6 +68,13 @@ consteval int comptime_fixed_array() noexcept {
     if (!try_append(&fixed, 1) || !try_append(&fixed, 2)) return 0;
     insert(&fixed, 0, fixed[1]);
     if (fixed[0] != 2 || fixed[1] != 1 || fixed[2] != 2) return 0;
+    if (try_insert(&fixed, 4, 9) || !try_insert(&fixed, 0, fixed[1])) return 0;
+    if (try_insert(&fixed, 0, 9) || fixed[0] != 1 || fixed[1] != 2 || fixed[2] != 1) return 0;
+    if (!try_remove_ordered(&fixed, 0) || fixed[0] != 2 || fixed[1] != 1) return 0;
+    if (!try_remove(&fixed, 1) || fixed[1] != 2) return 0;
+    remove(&fixed, 0);
+    if (!try_remove_unordered(&fixed, 0) || try_remove_unordered(&fixed, 0)) return 0;
+    if (try_remove_ordered(&fixed, 0) || try_remove(&fixed, USIZE_MAX)) return 0;
     clear(&fixed);
     if (!try_append(&fixed, 6) || !try_append(&fixed, 7)) return 0;
     if (!try_append(&fixed, fixed)) return 0;
@@ -88,6 +95,7 @@ constexpr int comptime_array() noexcept {
     }
     if (values.size != 8 || values.capacity != ARRAY_MIN_CAPACITY) return 0;
     if (try_get(&values, 0) == nullptr || *try_get(&values, 0) != 1 || try_get(values, values.size) != nullptr) return 0;
+    if (try_insert(&values, 0, 5) || values.size != 8 || values[0] != 1) return 0;
     append(&values, values[0]);
     if (values.size != 9 || values[8] != 1 || values.capacity != ARRAY_MIN_CAPACITY * 2) return 0;
 
@@ -123,7 +131,37 @@ constexpr int comptime_array() noexcept {
 
 } // namespace
 
+static constexpr bool array_batches() noexcept {
+    Array<int, 6> values;
+    constexpr int input[] = {1, 2, 3};
+    insert(&values, 0, input);
+    if (!try_insert(&values, 1, values) || try_insert(&values, 0, input)) return false;
+    if (values[1] != 1 || values[3] != 3 || values[4] != 2) return false;
+    if (try_remove(&values, 2, USIZE_MAX) || !try_remove_ordered(&values, 6, 0)) return false;
+    remove_ordered(&values, 1, 2);
+    if (values.size != 4 || values[1] != 3 || values[2] != 2) return false;
+    remove(&values, 0, 2);
+    int output[3] = {};
+    if (try_pop(&values, output) || values.size != 2 || output[0] != 0) return false;
+    pop(&values, {output, 2});
+    if (output[0] != 3 || output[1] != 2 || !is_empty(values)) return false;
+    Array<int> dynamic;
+    init(&dynamic, 3);
+    append(&dynamic, input);
+    insert(&dynamic, 2, dynamic);
+    if (dynamic.size != 6 || dynamic[2] != 1 || dynamic[5] != 3) return false;
+    if (!try_remove_unordered(&dynamic, 2, 3) || dynamic[2] != 3) return false;
+    if (try_pop(&dynamic, USIZE_MAX) || !try_pop(&dynamic, 0) || dynamic.size != 3) return false;
+    pop(&dynamic, 2);
+    if (dynamic.size != 1 || dynamic[0] != 1 || !try_pop(&dynamic, 1)) return false;
+    destroy(&dynamic);
+    return true;
+}
+
+static_assert(array_batches());
+
 void test_array() {
+    CHECK(array_batches());
     CHECK(comptime_array() == 1);
     check_array_order<0>();
     check_array_order<6>();

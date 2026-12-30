@@ -221,6 +221,17 @@ struct Default_Equal {
 
 namespace detail {
 
+// Rotates [data, data + count) right by `amount`. `amount` must be < count.
+template <Is_Trivial_Value T>
+constexpr void rotate_right(T *data, usize count, usize amount) noexcept {
+    if (amount == 0 || amount >= count) [[unlikely]] {
+        return;
+    }
+    reverse(data, count);
+    reverse(data, amount);
+    reverse(data + amount, count - amount);
+}
+
 template <typename T, typename U>
 [[nodiscard]] constexpr bool matches_at(
         const T *data,

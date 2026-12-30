@@ -267,11 +267,12 @@ constexpr void update_entry_indices(const nostd::Array<Entry> &entries, nostd::A
 }
 
 template <typename Entry>
-constexpr void rehash(
+[[nodiscard]] constexpr bool try_rehash(
         nostd::Array<Entry> *entries,
         nostd::Array<u32> *slots,
         usize *slots_filled,
-        usize new_slot_count) noexcept {
+        usize new_slot_count,
+        usize entry_capacity) noexcept {
     NOSTD_ASSERT(entries != nullptr);
     NOSTD_ASSERT(slots != nullptr);
     NOSTD_ASSERT(slots_filled != nullptr);
@@ -292,7 +293,18 @@ constexpr void rehash(
     else if (is_valid(entries->allocator)) allocator = entries->allocator;
 
     nostd::Array<u32> fresh;
-    init(&fresh, new_slot_count, allocator);
+    init_with_allocator(&fresh, allocator);
+    if (!try_reserve(&fresh, new_slot_count)) return false;
+
+    // Allocate slots first so a failed resize leaves both original buffers intact.
+    if (entry_capacity != entries->capacity) {
+        const bool resized = entry_capacity == entries->size ? try_shrink_to_fit(entries)
+                                                             : try_reserve(entries, entry_capacity);
+        if (!resized) {
+            destroy(&fresh);
+            return false;
+        }
+    }
     resize(&fresh, new_slot_count);
 
     const u32 mask = static_cast<u32>(new_slot_count - 1);
@@ -326,6 +338,19 @@ constexpr void rehash(
     fresh.allocator = {};
     destroy(&previous);
     *slots_filled = entries->size;
+    return true;
+}
+
+template <typename Entry>
+constexpr void rehash(
+        nostd::Array<Entry> *entries,
+        nostd::Array<u32> *slots,
+        usize *slots_filled,
+        usize new_slot_count) noexcept {
+    NOSTD_ASSERT(entries != nullptr);
+    if (!try_rehash(entries, slots, slots_filled, new_slot_count, entries->capacity)) [[unlikely]] {
+        NOSTD_PANIC("Hash table allocation failed!");
+    }
 }
 
 template <typename Entry>
@@ -477,7 +502,7 @@ constexpr void remove_entry_at(nostd::Array<Entry> *entries, nostd::Array<u32> *
 }
 
 template <typename Entry>
-constexpr void reserve_hash_storage(
+[[nodiscard]] constexpr bool try_reserve_hash_storage(
         nostd::Array<Entry> *entries,
         nostd::Array<u32> *slots,
         usize *slots_filled,
@@ -485,42 +510,40 @@ constexpr void reserve_hash_storage(
     NOSTD_ASSERT(entries != nullptr);
     NOSTD_ASSERT(slots != nullptr);
     NOSTD_ASSERT(slots_filled != nullptr);
-    if (count <= entries->size) return;
+    if (count <= entries->size) return true;
 
-    reserve(entries, count);
-    // count is greater than size, so the difference cannot overflow.
-    const usize additional = subtract(count, entries->size);
+    // The slot mask must fit in u32 and the slot buffer must fit in usize bytes.
+    constexpr u64 MAX_SLOTS = sizeof(usize) > 4 ? u64{1} << 32 : u64{1} << 29;
+    if (count > USIZE_MAX / sizeof(Entry) || count > (MAX_SLOTS * HASH_TABLE_LOAD_PERCENT - 1) / 100) return false;
+
     usize worst = 0;
-    if (!try_add(&worst, *slots_filled, additional)) [[unlikely]] {
-        NOSTD_ASSERT(false, "Hash table slot count exceeds u32 (filled: %, extra: %)!", *slots_filled, additional);
-        NOSTD_PANIC("Hash table slot count exceeds u32!");
-    }
-
-    // worst is at least 1 here. The last insert checks the filled count before it lands.
-    if (slots->size > 0 && !load_exceeded(worst - 1, slots->size)) return;
+    if (!try_add(&worst, *slots_filled, count - entries->size)) return false;
+    if (!load_exceeded(worst - 1, slots->size)) return try_reserve(entries, count);
 
     usize needed = get_slot_count_for(count);
     if (needed < slots->size) needed = slots->size;
-    rehash(entries, slots, slots_filled, needed);
+    return try_rehash(entries, slots, slots_filled, needed, count);
 }
 
 template <typename Entry>
-constexpr void shrink_hash_storage(nostd::Array<Entry> *entries, nostd::Array<u32> *slots, usize *slots_filled) noexcept {
+[[nodiscard]] constexpr bool try_shrink_hash_storage(
+        nostd::Array<Entry> *entries,
+        nostd::Array<u32> *slots,
+        usize *slots_filled) noexcept {
     NOSTD_ASSERT(entries != nullptr);
     NOSTD_ASSERT(slots != nullptr);
     NOSTD_ASSERT(slots_filled != nullptr);
 
-    shrink_to_fit(entries);
+    const usize needed = get_slot_count_for(entries->size);
+    if (needed != 0 && needed != slots->size) {
+        return try_rehash(entries, slots, slots_filled, needed, entries->size);
+    }
+    if (!try_shrink_to_fit(entries)) return false;
     if (entries->size == 0) {
         clear(slots);
-        shrink_to_fit(slots);
         *slots_filled = 0;
-        return;
     }
-
-    const usize needed = get_slot_count_for(entries->size);
-    if (needed != slots->size) rehash(entries, slots, slots_filled, needed);
-    shrink_to_fit(slots);
+    return try_shrink_to_fit(slots);
 }
 
 template <typename Entry, typename Hasher, typename Equal>

@@ -188,6 +188,7 @@ constexpr void remember_allocator(Basic_String<T> *string) noexcept {
     if (is_valid(string->allocator)) [[likely]] {
         return;
     }
+
     if consteval {
         return;
     }
@@ -203,17 +204,6 @@ constexpr void terminate(Basic_String<T> *string) noexcept {
 template <Is_Character T, usize N>
 constexpr void terminate(Basic_Static_String<T, N> *string) noexcept {
     string->data[string->size] = T{};
-}
-
-// Rotates [data, data + count) right by `amount`. `amount` must be < count.
-template <Is_Character T>
-constexpr void rotate_right(T *data, usize count, usize amount) noexcept {
-    if (amount == 0 || amount >= count) [[unlikely]] {
-        return;
-    }
-    reverse(data, count);
-    reverse(data, amount);
-    reverse(data + amount, count - amount);
 }
 
 // At compile time `allocator` is ignored and storage comes from new/delete.
@@ -449,6 +439,7 @@ template <Is_Character T>
 [[nodiscard]] constexpr bool try_reserve(Basic_String<T> *string, usize capacity) noexcept {
     NOSTD_ASSERT(string != nullptr);
     NOSTD_ASSERT(string->size <= string->capacity);
+
     if (capacity <= string->capacity) return true;
     // The allocation is capacity + 1 so the NUL has a slot.
     usize new_count = 0;
@@ -471,6 +462,7 @@ template <Is_Character T>
 
 template <Is_Character T>
 constexpr void reserve(Basic_String<T> *string, usize capacity) noexcept {
+    NOSTD_ASSERT(string != nullptr);
     if (try_reserve(string, capacity)) [[likely]] {
         return;
     }
@@ -482,8 +474,8 @@ template <Is_Character T>
 [[nodiscard]] constexpr bool try_shrink_to_fit(Basic_String<T> *string) noexcept {
     NOSTD_ASSERT(string != nullptr);
     NOSTD_ASSERT(string->size <= string->capacity);
-    if (string->capacity == string->size) return true;
 
+    if (string->capacity == string->size) return true;
     detail::remember_allocator(string);
     if (string->size == 0) {
         any_free_array(string->allocator, string->data);
@@ -511,6 +503,7 @@ template <Is_Character T>
 
 template <Is_Character T>
 constexpr void shrink_to_fit(Basic_String<T> *string) noexcept {
+    NOSTD_ASSERT(string != nullptr);
     if (try_shrink_to_fit(string)) [[likely]] {
         return;
     }
@@ -528,6 +521,8 @@ namespace detail {
 
 template <Is_Character T>
 constexpr void reserve_extra(Basic_String<T> *string, usize extra) noexcept {
+    NOSTD_ASSERT(string != nullptr);
+
     usize required = 0;
     if (!try_add(&required, string->size, extra)) [[unlikely]] {
         NOSTD_ASSERT(false, "String size overflow: size (%) + extra (%)!", string->size, extra);
@@ -572,6 +567,15 @@ constexpr void append(Basic_String<T> *string, Identity<Basic_String_View<T>> te
 }
 
 template <Is_Character T>
+constexpr bool try_append(Basic_String<T> *string, Identity<Basic_String_View<T>> text) noexcept {
+    NOSTD_ASSERT(string != nullptr);
+
+    if (text.size > string->capacity - string->size) return false;
+    append(string, text);
+    return true;
+}
+
+template <Is_Character T>
 constexpr void append_code_point(Basic_String<T> *string, u32 code_point) noexcept {
     NOSTD_ASSERT(string != nullptr);
 
@@ -589,20 +593,38 @@ constexpr void insert(Basic_String<T> *string, usize index, Identity<Basic_Strin
         NOSTD_ASSERT(false, "String index (%) is out of bounds (size: %)!", index, string->size);
         NOSTD_PANIC("String index is out of bounds!");
     }
+
     if (text.size == 0) [[unlikely]] {
         return;
     }
 
     detail::remember_allocator(string);
     const usize allocation            = string->data == nullptr ? 0 : string->capacity + 1;
-    detail::Borrowed_Text<T> borrowed = detail::borrow_text(
-            string->allocator, string->data, allocation, text.data, text.size);
+    auto borrowed = detail::borrow_text(string->allocator, string->data, allocation, text.data, text.size);
     detail::reserve_extra(string, borrowed.size);
     shift(string->data + index, string->size - index, static_cast<ssize>(borrowed.size));
     copy(string->data + index, borrowed.data, borrowed.size);
     string->size += borrowed.size;
     detail::terminate(string);
     detail::release_text(&borrowed);
+}
+
+template <Is_Character T>
+constexpr bool try_insert(
+        Basic_String<T> *string,
+        usize index,
+        Identity<Basic_String_View<T>> text) noexcept {
+    NOSTD_ASSERT(string != nullptr);
+
+    if (index > string->size || text.size > string->capacity - string->size) return false;
+    // A borrowed view can be appended and rotated into place without allocating.
+    if (text.size != 0 && elements_overlap(string->data, string->capacity + 1, text.data, text.size)) {
+        append(string, text);
+        detail::rotate_right(string->data + index, string->size - index, text.size);
+        return true;
+    }
+    insert(string, index, text);
+    return true;
 }
 
 template <Is_Character T>
@@ -616,6 +638,7 @@ constexpr void remove(Basic_String<T> *string, usize index, usize count) noexcep
         NOSTD_ASSERT(false, "Count (%) exceeds string size (%) at index (%)!", count, string->size, index);
         NOSTD_PANIC("Count exceeds string size at index!");
     }
+
     if (count == 0) [[unlikely]] {
         return;
     }
@@ -623,6 +646,15 @@ constexpr void remove(Basic_String<T> *string, usize index, usize count) noexcep
     shift(string->data + index + count, string->size - index - count, -static_cast<ssize>(count));
     string->size -= count;
     detail::terminate(string);
+}
+
+template <Is_Character T>
+constexpr bool try_remove(Basic_String<T> *string, usize index, usize count) noexcept {
+    NOSTD_ASSERT(string != nullptr);
+
+    if (index > string->size || count > string->size - index) return false;
+    remove(string, index, count);
+    return true;
 }
 
 template <Is_Character T>
@@ -638,7 +670,7 @@ constexpr void truncate(Basic_String<T> *string, usize size) noexcept {
 
 // At compile time the stored allocator is ignored and storage comes from new/delete.
 template <Is_Character T>
-[[nodiscard]] constexpr usize replace_all(
+constexpr usize replace_all(
         Basic_String<T> *string,
         Identity<Basic_String_View<T>> pattern,
         Identity<Basic_String_View<T>> replacement) noexcept {
@@ -829,6 +861,7 @@ template <Is_Character T, usize N>
     NOSTD_ASSERT(string != nullptr);
     NOSTD_ASSERT(text.data != nullptr || text.size == 0);
     NOSTD_ASSERT(string->size <= N, "String size (%) exceeds capacity (%)!", string->size, N);
+
     if (text.size == 0) [[unlikely]] {
         return true;
     }
@@ -848,6 +881,7 @@ template <Is_Character T, usize N>
 
 template <Is_Character T, usize N>
 constexpr void append(Basic_Static_String<T, N> *string, T value) noexcept {
+    NOSTD_ASSERT(string != nullptr);
     if (try_append(string, value)) [[likely]] {
         return;
     }
@@ -857,6 +891,7 @@ constexpr void append(Basic_Static_String<T, N> *string, T value) noexcept {
 
 template <Is_Character T, usize N>
 constexpr void append(Basic_Static_String<T, N> *string, Identity<Basic_String_View<T>> text) noexcept {
+    NOSTD_ASSERT(string != nullptr);
     if (try_append(string, text)) [[likely]] {
         return;
     }
@@ -928,6 +963,18 @@ constexpr void insert(
 }
 
 template <Is_Character T, usize N>
+constexpr bool try_insert(
+        Basic_Static_String<T, N> *string,
+        usize index,
+        Identity<Basic_String_View<T>> text) noexcept {
+    NOSTD_ASSERT(string != nullptr);
+
+    if (index > string->size || text.size > N - string->size) return false;
+    insert(string, index, text);
+    return true;
+}
+
+template <Is_Character T, usize N>
 constexpr void remove(Basic_Static_String<T, N> *string, usize index, usize count) noexcept {
     NOSTD_ASSERT(string != nullptr);
     if (index > string->size) [[unlikely]] {
@@ -949,12 +996,22 @@ constexpr void remove(Basic_Static_String<T, N> *string, usize index, usize coun
 }
 
 template <Is_Character T, usize N>
+constexpr bool try_remove(Basic_Static_String<T, N> *string, usize index, usize count) noexcept {
+    NOSTD_ASSERT(string != nullptr);
+
+    if (index > string->size || count > string->size - index) return false;
+    remove(string, index, count);
+    return true;
+}
+
+template <Is_Character T, usize N>
 constexpr void truncate(Basic_Static_String<T, N> *string, usize size) noexcept {
     NOSTD_ASSERT(string != nullptr);
     if (size > string->size) [[unlikely]] {
         NOSTD_ASSERT(false, "String truncate size (%) exceeds string size (%)!", size, string->size);
         NOSTD_PANIC("String truncate exceeds size!");
     }
+
     string->size = size;
     detail::terminate(string);
 }
@@ -987,8 +1044,8 @@ template <Is_Character T, usize N>
         new_text.data = replacement.data;
         new_text.size = replacement.size;
     }
-    const Basic_String_View<T> old_view = create_string_view(old_text.data, old_text.size);
-    const Basic_String_View<T> new_view = create_string_view(new_text.data, new_text.size);
+    const auto old_view = create_string_view(old_text.data, old_text.size);
+    const auto new_view = create_string_view(new_text.data, new_text.size);
 
     const usize count = detail::count_matches(create_string_view(string->data, string->size), old_view);
     if (count == 0) {
@@ -1139,7 +1196,9 @@ template <Is_Character T, usize N>
 }
 
 template <Is_Character T, usize N>
-[[nodiscard]] constexpr bool contains(const Basic_Static_String<T, N> &string, Identity<Basic_String_View<T>> needle) noexcept {
+[[nodiscard]] constexpr bool contains(
+        const Basic_Static_String<T, N> &string,
+        Identity<Basic_String_View<T>> needle) noexcept {
     return contains(to_string_view(string), needle);
 }
 
@@ -1149,7 +1208,8 @@ template <Is_Character T, usize N>
 }
 
 template <Is_Character T>
-[[nodiscard]] constexpr auto to_string_view(const Basic_String<T> &string) noexcept -> Basic_String_View<T> {
+[[nodiscard]] constexpr auto to_string_view(
+        const Basic_String<T> &string) noexcept -> Basic_String_View<T> {
     return string;
 }
 

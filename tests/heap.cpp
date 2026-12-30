@@ -40,14 +40,16 @@ constexpr int comptime_heap() noexcept {
     if (status == 1 && (heap_view.size != values.items.size || heap_editable.size != heap_view.size)) status = 22;
     if (status == 1 && heap_view.size > 0 && heap_editable[0] != heap_view[0]) status = 23;
 
-    Heap<int> copy;
+    Heap<int, 5> copy;
     push(&copy, 4);
     push(&copy, 3);
-    push(&copy, 2);
+    if (status == 1 && !try_push(&copy, 2)) status = 25;
     push(&copy, 1);
     push(&copy, 1);
     if (status == 1 && values != copy) status = 4;
     if (status == 1 && hash(values) != hash(copy)) status = 5;
+    if (status == 1 && (!is_full(copy) || try_push(&copy, 0))) status = 27;
+    if (status == 1 && (pop(&copy) != 1 || is_full(copy) || !is_valid(copy))) status = 24;
     if (status == 1 && pop(&values) != 1) status = 6;
     if (status == 1 && pop(&values) != 1) status = 7;
     if (status == 1 && pop(&values) != 2) status = 8;
@@ -58,7 +60,7 @@ constexpr int comptime_heap() noexcept {
 
     Heap<int> maximum;
     push(&maximum, 1, greater_int);
-    push(&maximum, 3, greater_int);
+    if (status == 1 && !try_push(&maximum, 3, greater_int)) status = 26;
     push(&maximum, 2, greater_int);
     if (status == 1 && (!is_valid(maximum, greater_int) || *get_top(&maximum) != 3)) status = 9;
     if (status == 1 && (min(maximum) != 1 || max(maximum) != 3)) status = 21;
@@ -75,7 +77,6 @@ constexpr int comptime_heap() noexcept {
     if (status == 1 && (!got.popped || got.value != 9 || !is_empty(once))) status = 17;
     destroy(&once);
     destroy(&values);
-    destroy(&copy);
     destroy(&maximum);
     return status;
 }
@@ -99,10 +100,32 @@ void push_shuffled(Heap<int> *heap) noexcept {
 
 } // namespace
 
+static constexpr bool heap_batches() noexcept {
+    Heap<int, 5> heap;
+    constexpr int input[] = {2, 1, 3};
+    int output[3] = {};
+    if (!try_push(&heap, input, greater_int) || try_push(&heap, input, greater_int)) return false;
+    pop(&heap, output, greater_int);
+    if (output[0] != 3 || output[1] != 2 || output[2] != 1) return false;
+    push(&heap, input);
+    push(&heap, {input, 2});
+    if (try_remove(&heap, 4, 2) || !try_remove(&heap, 1, 2) || !is_valid(heap)) return false;
+    if (!try_pop(&heap, output) || output[0] > output[1] || output[1] > output[2]) return false;
+    push(&heap, input, greater_int);
+    if (try_pop(&heap, 4, greater_int) || !try_pop(&heap, 2, greater_int) || *get_top(&heap) != 1) return false;
+    pop(&heap, 1, greater_int);
+    if (!is_empty(heap)) return false;
+    return true;
+}
+
+static_assert(heap_batches());
+
 void test_heap() {
+    CHECK(heap_batches());
     CHECK(comptime_heap() == 1);
     Heap<int> values;
     CHECK(is_empty(values));
+    CHECK(!try_push(&values, 1));
     CHECK(get_top(&values) == nullptr);
     CHECK(is_valid(values));
     CHECK(to_string_view(format<64>("%", values)) == "[]");
@@ -160,10 +183,12 @@ void test_heap() {
     destroy(&right);
 
     Heap<int> indexed;
+    CHECK(try_reserve(&indexed, 7));
     for (int item = 1; item <= 7; item += 1) {
         push(&indexed, item);
     }
-    remove(&indexed, 0);
+    CHECK(!try_remove(&indexed, indexed.items.size));
+    CHECK(try_remove(&indexed, 0));
     CHECK(is_valid(indexed));
     remove(&indexed, indexed.items.size - 1);
     CHECK(is_valid(indexed));
@@ -186,7 +211,8 @@ void test_heap() {
     CHECK(*get_top(&maximum) == 3);
     CHECK(min(maximum) == 1);
     CHECK(max(maximum) == 3);
-    CHECK(pop(&maximum, greater_int) == 3);
+    CHECK(try_remove(&maximum, 0, greater_int));
+    CHECK(is_valid(maximum, greater_int));
     CHECK(pop(&maximum, greater_int) == 2);
     CHECK(pop(&maximum, greater_int) == 1);
     destroy(&maximum);
@@ -243,7 +269,8 @@ void test_heap() {
     }
     CHECK(pop(&fitted) == 1);
     CHECK(fitted.items.capacity > fitted.items.size);
-    shrink_to_fit(&fitted);
+    CHECK(try_shrink_to_fit(&fitted));
+    CHECK(!try_push(&fitted, 0));
     CHECK(fitted.items.capacity == fitted.items.size);
     CHECK(is_valid(fitted));
     CHECK(*get_top(&fitted) == 2);

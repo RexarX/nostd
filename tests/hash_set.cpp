@@ -91,9 +91,9 @@ struct Id_Equal {
 constexpr int comptime_hash_set() noexcept {
     int status = 1;
     Hash_Set<int> values;
-    if (!add(&values, 2) || !add(&values, 1) || !add(&values, 3)) status = 2;
+    if (!try_add(&values, 2) || !try_add(&values, 1) || !try_add(&values, 3)) status = 2;
     static_assert(Is_Same<decltype(*begin(values)), const int &>);
-    if (status == 1 && add(&values, 1)) status = 3;
+    if (status == 1 && try_add(&values, 1)) status = 3;
     if (status == 1 && (!is_valid(values) || !contains(values, 1) || find(values, 1) == nullptr || *find(values, 1) != 1)) {
         status = 4;
     }
@@ -130,10 +130,10 @@ constexpr int comptime_hash_set() noexcept {
     if (status == 1 && (find(values, 3) == nullptr || to_string_view(format<32>("%", values)) != "{1, 2, 3}")) status = 9;
 
     Hash_Set<int> copy;
-    if (!add(&copy, 3) || !add(&copy, 1) || !add(&copy, 2)) status = 10;
+    if (!try_add(&copy, 3) || !try_add(&copy, 1) || !try_add(&copy, 2)) status = 10;
     if (status == 1 && (values != copy || hash(values) != hash(copy))) status = 11;
-    if (status == 1 && (!remove(&values, 2) || contains(values, 2) || !is_valid(values))) status = 12;
-    if (status == 1 && remove(&values, 2)) status = 13;
+    if (status == 1 && (!try_remove(&values, 2) || contains(values, 2) || !is_valid(values))) status = 12;
+    if (status == 1 && try_remove(&values, 2)) status = 13;
 
     const usize kept_slots = values.slots.size;
     clear(&values);
@@ -147,7 +147,23 @@ constexpr int comptime_hash_set() noexcept {
 
 } // namespace
 
+static constexpr bool hash_set_batches() noexcept {
+    Hash_Set<int> set;
+    constexpr int input[] = {1, 2, 1, 3};
+    constexpr int keys[]  = {1, 1, 4};
+    if (try_add(&set, input) != 3 || try_remove(&set, keys) != 1) return false;
+    add(&set, keys);
+    if (set.entries.size != 4 || !is_valid(set)) return false;
+    remove(&set, {input, 2});
+    if (contains(set, 1) || contains(set, 2) || !is_valid(set)) return false;
+    destroy(&set);
+    return true;
+}
+
+static_assert(hash_set_batches());
+
 void test_hash_set() {
+    CHECK(hash_set_batches());
     CHECK(comptime_hash_set() == 1);
 
     Hash_Set<int> values;
@@ -159,10 +175,10 @@ void test_hash_set() {
     CHECK(to_string_view(format<8>("%", values)) == "{}");
     CHECK(hash(values) == hash(Hash_Set<int>{}));
 
-    CHECK(add(&values, 0));
-    CHECK(add(&values, -1));
-    CHECK(add(&values, 1));
-    CHECK(!add(&values, 0));
+    add(&values, 0);
+    CHECK(try_add(&values, -1));
+    CHECK(try_add(&values, 1));
+    CHECK(!try_add(&values, 0));
     CHECK(values.entries.size == 3);
     CHECK(values.slots.size == HASH_TABLE_MIN_SLOTS);
     CHECK(is_power_of_two(values.slots.size));
@@ -173,18 +189,18 @@ void test_hash_set() {
 
     Hash_Set<int> grown;
     for (int key = 0; key < 11; key += 1) {
-        CHECK(add(&grown, key));
+        CHECK(try_add(&grown, key));
         CHECK(is_valid(grown));
     }
     CHECK(grown.slots.size == HASH_TABLE_MIN_SLOTS);
-    CHECK(add(&grown, 11));
+    CHECK(try_add(&grown, 11));
     CHECK(grown.slots.size == HASH_TABLE_MIN_SLOTS * 2);
     CHECK(is_valid(grown));
     destroy(&grown);
 
     Hash_Set<int> many;
     for (int key = 0; key < 10000; key += 1) {
-        CHECK(add(&many, key));
+        CHECK(try_add(&many, key));
     }
     CHECK(is_power_of_two(many.slots.size));
     CHECK(many.entries.size * 100 < many.slots.size * HASH_TABLE_LOAD_PERCENT);
@@ -203,15 +219,15 @@ void test_hash_set() {
     reserve(&churn, 16);
     const usize churn_slots = churn.slots.size;
     for (int round = 0; round < 50; round += 1) {
-        CHECK(add(&churn, round));
+        CHECK(try_add(&churn, round));
         CHECK(is_valid(churn));
-        CHECK(remove(&churn, round));
+        CHECK(try_remove(&churn, round));
         CHECK(is_valid(churn));
     }
     CHECK(is_empty(churn));
     CHECK(churn.slots.size == churn_slots);
     for (int key = 0; key < 10; key += 1) {
-        CHECK(add(&churn, key));
+        CHECK(try_add(&churn, key));
     }
     CHECK(churn.slots.size == churn_slots);
     CHECK(contains(churn, 9));
@@ -219,21 +235,22 @@ void test_hash_set() {
     destroy(&churn);
 
     Hash_Set<int> reserved;
-    reserve(&reserved, 20);
+    CHECK(!try_reserve(&reserved, USIZE_MAX));
+    CHECK(try_reserve(&reserved, 20));
     const usize reserved_slots = reserved.slots.size;
     for (int key = 0; key < 20; key += 1) {
-        CHECK(add(&reserved, key));
+        CHECK(try_add(&reserved, key));
     }
     CHECK(reserved.slots.size == reserved_slots);
     CHECK(is_valid(reserved));
     destroy(&reserved);
 
     Hash_Set<int> ordered;
-    CHECK(add(&ordered, 2));
-    CHECK(add(&ordered, 1));
-    CHECK(add(&ordered, 3));
-    CHECK(add(&ordered, 4));
-    CHECK(remove(&ordered, 4));
+    CHECK(try_add(&ordered, 2));
+    CHECK(try_add(&ordered, 1));
+    CHECK(try_add(&ordered, 3));
+    CHECK(try_add(&ordered, 4));
+    remove(&ordered, 4);
     CHECK(!is_sorted(ordered));
     const u64 ordered_hash = hash(ordered);
     sort(&ordered);
@@ -247,11 +264,11 @@ void test_hash_set() {
     destroy(&ordered);
 
     Hash_Set<Ranked> ranked;
-    CHECK(add(&ranked, Ranked{2, 1}));
-    CHECK(add(&ranked, Ranked{1, 1}));
-    CHECK(add(&ranked, Ranked{2, 2}));
-    CHECK(add(&ranked, Ranked{1, 2}));
-    CHECK(!add(&ranked, Ranked{1, 2}));
+    CHECK(try_add(&ranked, Ranked{2, 1}));
+    CHECK(try_add(&ranked, Ranked{1, 1}));
+    CHECK(try_add(&ranked, Ranked{2, 2}));
+    CHECK(try_add(&ranked, Ranked{1, 2}));
+    CHECK(!try_add(&ranked, Ranked{1, 2}));
     CHECK(contains(ranked, Ranked{1, 2}));
     CHECK(!contains(ranked, Ranked{1, 3}));
     const Ranked *found = find(ranked, Ranked{1, 2});
@@ -275,21 +292,21 @@ void test_hash_set() {
 
     Hash_Set<int> left;
     Hash_Set<int> right;
-    CHECK(add(&left, 1));
-    CHECK(add(&left, 3));
-    CHECK(add(&right, 3));
-    CHECK(add(&right, 1));
+    CHECK(try_add(&left, 1));
+    CHECK(try_add(&left, 3));
+    CHECK(try_add(&right, 3));
+    CHECK(try_add(&right, 1));
     CHECK(left == right);
     CHECK(hash(left) == hash(right));
-    CHECK(add(&right, 4));
+    CHECK(try_add(&right, 4));
     CHECK(left != right);
     destroy(&left);
     destroy(&right);
 
     Hash_Set<String_View, Case_Insensitive_Hash, Case_Insensitive_Equal> names;
-    CHECK(add(&names, "Hello"));
+    CHECK(try_add(&names, "Hello"));
     CHECK(contains(names, "HELLO"));
-    CHECK(!add(&names, "hello"));
+    CHECK(!try_add(&names, "hello"));
     CHECK(names.entries.size == 1);
     CHECK(count(names, "Hello") == 1);
     CHECK(count(names, "HELLO") == 0);
@@ -298,37 +315,40 @@ void test_hash_set() {
 
     Hash_Set<int, Constant_Hash> collided;
     for (int key = 0; key < 32; key += 1) {
-        CHECK(add(&collided, key));
+        CHECK(try_add(&collided, key));
     }
     CHECK(is_valid(collided));
-    CHECK(!add(&collided, 7));
-    CHECK(remove(&collided, 15));
+    CHECK(!try_add(&collided, 7));
+    CHECK(try_remove(&collided, 15));
     CHECK(!contains(collided, 15));
     CHECK(contains(collided, 31));
     CHECK(is_valid(collided));
     destroy(&collided);
 
     Hash_Set<Label, Id_Hash, Id_Equal> labels;
-    CHECK(add(&labels, Label{1, 10}));
+    CHECK(try_add(&labels, Label{1, 10}));
     CHECK(contains(labels, Label{1, 99}));
-    CHECK(!add(&labels, Label{1, 4}));
+    CHECK(!try_add(&labels, Label{1, 4}));
     CHECK(labels.entries.size == 1);
     CHECK(count(labels, Label{1, 10}) == 1);
     CHECK(count(labels, Label{1, 99}) == 0);
     CHECK(find(labels, Label{1, 0})->tag == 10);
+    const Label *updated = add(&labels, Label{1, 4});
+    CHECK(updated == find(labels, Label{1, 0}));
+    CHECK(labels.entries.size == 1 && find(labels, Label{1, 0})->tag == 4);
     CHECK(is_valid(labels));
     destroy(&labels);
 
     Hash_Set<int> fitted;
     for (int key = 0; key < 20; key += 1) {
-        CHECK(add(&fitted, key));
+        CHECK(try_add(&fitted, key));
     }
     CHECK(fitted.slots.size > HASH_TABLE_MIN_SLOTS);
     for (int key = 0; key < 18; key += 1) {
-        CHECK(remove(&fitted, key));
+        CHECK(try_remove(&fitted, key));
     }
     const usize grown_slots = fitted.slots.size;
-    shrink_to_fit(&fitted);
+    CHECK(try_shrink_to_fit(&fitted));
     CHECK(fitted.slots.size < grown_slots);
     CHECK(fitted.slots.size == HASH_TABLE_MIN_SLOTS);
     CHECK(contains(fitted, 18));
@@ -340,24 +360,24 @@ void test_hash_set() {
     CHECK(fitted.slots.data == nullptr);
     CHECK(fitted.entries.capacity == 0);
     CHECK(fitted.slots.capacity == 0);
-    CHECK(add(&fitted, 6));
+    CHECK(try_add(&fitted, 6));
     CHECK(contains(fitted, 6));
     destroy(&fitted);
 
     Hash_Set<s64> wide_keys;
-    CHECK(add(&wide_keys, s64{7}));
+    CHECK(try_add(&wide_keys, s64{7}));
     CHECK(contains(wide_keys, 7));
     CHECK(find(wide_keys, 7) != nullptr && *find(wide_keys, 7) == 7);
     CHECK(count(wide_keys, 7) == 1);
-    CHECK(remove(&wide_keys, 7));
+    CHECK(try_remove(&wide_keys, 7));
     CHECK(!contains(wide_keys, 7));
     destroy(&wide_keys);
 
     Hash_Set<String_View> words;
-    CHECK(add(&words, "hello"));
+    CHECK(try_add(&words, "hello"));
     CHECK(contains(words, "hello"));
     CHECK(find(words, "hello") != nullptr);
-    CHECK(remove(&words, "hello"));
+    CHECK(try_remove(&words, "hello"));
     destroy(&words);
 
     Arena arena;
@@ -366,7 +386,7 @@ void test_hash_set() {
     init(&arena, options);
     Hash_Set<int> from_arena;
     init_with_allocator(&from_arena, to_allocator(&arena));
-    CHECK(add(&from_arena, 4));
+    CHECK(try_add(&from_arena, 4));
     CHECK(contains(from_arena, 4));
     CHECK(is_valid(from_arena));
     destroy(&from_arena);
@@ -376,8 +396,8 @@ void test_hash_set() {
         NOSTD_TEMPORARY_SCOPE();
         NOSTD_PUSH_ALLOCATOR(get_temporary_allocator());
         Hash_Set<int> temporary;
-        CHECK(add(&temporary, 8));
-        CHECK(add(&temporary, 3));
+        CHECK(try_add(&temporary, 8));
+        CHECK(try_add(&temporary, 3));
         CHECK(contains(temporary, 3));
         CHECK(temporary.slots.size == HASH_TABLE_MIN_SLOTS);
         CHECK(is_valid(temporary.entries.allocator));

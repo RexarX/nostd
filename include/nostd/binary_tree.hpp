@@ -220,22 +220,35 @@ constexpr void clear(Binary_Tree<T> *tree) noexcept {
 }
 
 template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool try_reserve(Binary_Tree<T> *tree, usize capacity) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    if (capacity == 0) return true;
+
+    usize slots = 0;
+    return capacity <= U32_MAX && try_add(&slots, capacity, usize{1}) && try_reserve(&tree->nodes, slots);
+}
+
+template <Is_Trivial_Value T>
 constexpr void reserve(Binary_Tree<T> *tree, usize capacity) noexcept {
     NOSTD_ASSERT(tree != nullptr);
-    if (capacity == 0) return;
-    if (capacity > U32_MAX) [[unlikely]] {
+
+    if (try_reserve(tree, capacity)) [[likely]] {
+        return;
+    }
+    if (capacity > U32_MAX || capacity == USIZE_MAX) [[unlikely]] {
         NOSTD_ASSERT(false, "Binary tree capacity (%) exceeds u32!", capacity);
         NOSTD_PANIC("Binary tree capacity exceeds u32!");
     }
-
-    usize slots = 0;
-    if (!try_add(&slots, capacity, usize{1})) [[unlikely]] {
-        NOSTD_PANIC("Binary tree capacity exceeds u32!");
-    }
-    reserve(&tree->nodes, slots);
+    NOSTD_PANIC("Binary tree allocation failed!");
 }
 
 // Drops spare slot storage. Live and free indices stay valid.
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool try_shrink_to_fit(Binary_Tree<T> *tree) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    return try_shrink_to_fit(&tree->nodes);
+}
+
 template <Is_Trivial_Value T>
 constexpr void shrink_to_fit(Binary_Tree<T> *tree) noexcept {
     NOSTD_ASSERT(tree != nullptr);
@@ -247,14 +260,17 @@ template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
 constexpr void fill(Binary_Tree<T> *tree, const T &value, const Less &less = {}) noexcept {
     NOSTD_ASSERT(tree != nullptr);
     if (tree->size == 0) return;
+
     // A search tree cannot retain duplicate copies of the filled value.
     clear(tree);
-    if (!insert(tree, value, less).inserted) NOSTD_PANIC("Binary tree fill failed!");
+    if (!insert(tree, value, less).inserted) [[unlikely]] {
+        NOSTD_PANIC("Binary tree fill failed!");
+    }
 }
 
 template <Is_Trivial_Value T, typename Less>
     requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr Binary_Tree_Insert insert(Binary_Tree<T> *tree, const T &value, const Less &less) noexcept {
+constexpr Binary_Tree_Insert insert(Binary_Tree<T> *tree, const T &value, const Less &less) noexcept {
     NOSTD_ASSERT(tree != nullptr);
 
     const T saved = value;
@@ -309,17 +325,61 @@ template <Is_Trivial_Value T, typename Less>
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr Binary_Tree_Insert insert(Binary_Tree<T> *tree, const T &value) noexcept {
+constexpr Binary_Tree_Insert insert(Binary_Tree<T> *tree, const T &value) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
     return insert(tree, value, detail::Tree_Less_Than{});
 }
 
-template <Is_Trivial_Value T>
-constexpr void remove_node(Binary_Tree<T> *tree, u32 node) noexcept {
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr usize insert(
+        Binary_Tree<T> *tree,
+        Slice<const Identity<T>> values,
+        const Less &less = {}) noexcept {
     NOSTD_ASSERT(tree != nullptr);
-    NOSTD_ASSERT(is_live_tree_node(*tree, node), "Binary tree node (%) is not in the tree!", node);
-    if (node == 0 || tree->nodes.data == nullptr || node >= tree->nodes.size) [[unlikely]] {
-        NOSTD_PANIC("Binary tree node is not in the tree!");
+
+    usize inserted = 0;
+    for (const T &value : values) {
+        if (insert(tree, value, less).inserted) inserted += 1;
     }
+    return inserted;
+}
+
+// Use only existing slots. A duplicate still reports its node when the tree is full.
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr Binary_Tree_Insert try_insert(Binary_Tree<T> *tree, const T &value, const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    const auto &nodes = tree->nodes;
+    if (tree->free_head == 0 && (nodes.capacity < 2 || nodes.size >= nodes.capacity || nodes.size > U32_MAX)) {
+        return {.node = detail::find_tree_node(*tree, value, less)};
+    }
+    return insert(tree, value, less);
+}
+
+// Count new nodes. try_insert stops when no free or reserved slot remains.
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr usize try_insert(
+        Binary_Tree<T> *tree,
+        Slice<const Identity<T>> values,
+        const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    usize inserted = 0;
+    for (const T &value : values) {
+        const auto result = try_insert(tree, value, less);
+        if (result.node == 0) break;
+        if (result.inserted) inserted += 1;
+    }
+    return inserted;
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_remove_node(Binary_Tree<T> *tree, u32 node) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    if (!is_live_tree_node(*tree, node)) return false;
 
     Binary_Tree_Node<T> *nodes = tree->nodes.data;
     const u32 left  = nodes[node].left;
@@ -345,23 +405,83 @@ constexpr void remove_node(Binary_Tree<T> *tree, u32 node) noexcept {
         nodes[left].parent = get_successor;
     }
     detail::release_tree_node(tree, node);
-}
-
-template <Is_Trivial_Value T, typename Less>
-    requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr bool remove(Binary_Tree<T> *tree, const T &value, const Less &less) noexcept {
-    NOSTD_ASSERT(tree != nullptr);
-
-    const T saved = value;
-    const u32 node = detail::find_tree_node(*tree, saved, less);
-    if (node == 0) return false;
-    remove_node(tree, node);
     return true;
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool remove(Binary_Tree<T> *tree, const T &value) noexcept {
-    return remove(tree, value, detail::Tree_Less_Than{});
+constexpr usize try_remove_nodes(
+        Binary_Tree<T> *tree,
+        Slice<const u32> nodes) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    usize removed = 0;
+    for (const u32 node : nodes) {
+        if (try_remove_node(tree, node)) removed += 1;
+    }
+    return removed;
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove_node(Binary_Tree<T> *tree, u32 node) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    if (!try_remove_node(tree, node)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Binary tree node (%) is not in the tree!", node);
+        NOSTD_PANIC("Binary tree node is not in the tree!");
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove_nodes(
+        Binary_Tree<T> *tree,
+        Slice<const u32> nodes) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    for (const u32 node : nodes) {
+        remove_node(tree, node);
+    }
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr bool try_remove(Binary_Tree<T> *tree, const T &value, const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    return try_remove_node(tree, detail::find_tree_node(*tree, value, less));
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr usize try_remove(
+        Binary_Tree<T> *tree,
+        Slice<const Identity<T>> values,
+        const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+
+    usize removed = 0;
+    for (const T &value : values) {
+        if (try_remove(tree, value, less)) removed += 1;
+    }
+    return removed;
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr void remove(Binary_Tree<T> *tree, const T &value, const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    if (!try_remove(tree, value, less)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Binary tree does not contain the value!");
+        NOSTD_PANIC("Binary tree does not contain the value!");
+    }
+}
+
+template <Is_Trivial_Value T, typename Less = detail::Tree_Less_Than>
+    requires Is_Less_Function<Less, T>
+constexpr void remove(
+        Binary_Tree<T> *tree,
+        Slice<const Identity<T>> values,
+        const Less &less = {}) noexcept {
+    NOSTD_ASSERT(tree != nullptr);
+    for (const T &value : values) {
+        remove(tree, value, less);
+    }
 }
 
 template <Is_Trivial_Value T>
@@ -573,14 +693,10 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr bool is_live_tree_node(const Binary_Tree<T> &tree, u32 node) noexcept {
     if (node == 0 || tree.nodes.data == nullptr || node >= tree.nodes.size || tree.root == 0) return false;
 
-    u32 current = detail::get_leftmost(tree, tree.root);
-    usize steps = 0;
-    while (current != 0 && steps <= tree.size) {
-        if (current == node) return true;
-        current = detail::get_successor(tree, current);
-        steps += 1;
-    }
-    return false;
+    // Released nodes have no parent. Only the root can be live without one.
+    const u32 parent = tree.nodes.data[node].parent;
+    if (parent == 0) return node == tree.root;
+    return parent < tree.nodes.size && (tree.nodes.data[parent].left == node || tree.nodes.data[parent].right == node);
 }
 
 template <Is_Trivial_Value T, typename Less>

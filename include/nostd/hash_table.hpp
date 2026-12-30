@@ -11,6 +11,7 @@
 #include <nostd/mem/allocator.hpp>
 #include <nostd/detail/format_string.hpp>
 #include <nostd/detail/hash_slots.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -26,7 +27,8 @@ struct Hash_Table_Entry {
 // probe table: 0 is empty, 1 is removed, and any other value is entry_index + 2.
 // Hash and Equal are stateless function objects; the defaults call hash() and ==.
 // find, contains, and remove accept any query type that Hash and Equal accept, so the
-// query does not have to be a K. add, set, and find_or_add store a K.
+// query does not have to be a K. add and set overwrite the value for an existing
+// key. try_add leaves the value intact and returns nullptr for a duplicate.
 // Add, remove, and sort invalidate pointers from find. None of them are safe during
 // iteration: add can reallocate, remove moves the last entry into the hole, and
 // sort reorders the entries. The caller must not change an entry's key, hash, or slot.
@@ -102,16 +104,34 @@ constexpr void clear(Hash_Table<K, V, Hash, Equal> *table) noexcept {
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+[[nodiscard]] constexpr bool try_reserve(Hash_Table<K, V, Hash, Equal> *table, usize count) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+    return detail::try_reserve_hash_storage(&table->entries, &table->slots, &table->slots_filled, count);
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
 constexpr void reserve(Hash_Table<K, V, Hash, Equal> *table, usize count) noexcept {
     NOSTD_ASSERT(table != nullptr);
-    detail::reserve_hash_storage(&table->entries, &table->slots, &table->slots_filled, count);
+    if (!try_reserve(table, count)) [[unlikely]] {
+        NOSTD_PANIC("Hash table allocation failed!");
+    }
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+[[nodiscard]] constexpr bool try_shrink_to_fit(Hash_Table<K, V, Hash, Equal> *table) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+    return detail::try_shrink_hash_storage(&table->entries, &table->slots, &table->slots_filled);
 }
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
 constexpr void shrink_to_fit(Hash_Table<K, V, Hash, Equal> *table) noexcept {
     NOSTD_ASSERT(table != nullptr);
-    detail::shrink_hash_storage(&table->entries, &table->slots, &table->slots_filled);
+    if (!try_shrink_to_fit(table)) [[unlikely]] {
+        NOSTD_PANIC("Hash table allocation failed!");
+    }
 }
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
@@ -121,50 +141,6 @@ constexpr void fill(Hash_Table<K, V, Hash, Equal> *table, const V &value) noexce
     for (auto &entry : table->entries) {
         entry.value = value;
     }
-}
-
-template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-constexpr V *add(Hash_Table<K, V, Hash, Equal> *table, const Identity<K> &key, const V &value) noexcept {
-    NOSTD_ASSERT(table != nullptr);
-    const K saved_key   = key;
-    const V saved_value = value;
-    const auto spot = detail::find_write_spot(&table->entries, &table->slots, &table->slots_filled, saved_key, Hash{}, Equal{});
-    NOSTD_ASSERT(!spot.found, "Hash table already contains the key!");
-    if (spot.found) [[unlikely]] {
-        NOSTD_PANIC("Hash table already contains the key!");
-    }
-
-    Hash_Table_Entry<K, V> entry;
-    entry.hash  = spot.hash;
-    entry.slot  = spot.slot;
-    entry.key   = saved_key;
-    entry.value = saved_value;
-    const u32 index = detail::place_entry(
-            &table->entries, &table->slots, &table->slots_filled, entry, spot.reused_tombstone);
-    return &table->entries.data[index].value;
-}
-
-template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-constexpr V *set(Hash_Table<K, V, Hash, Equal> *table, const Identity<K> &key, const V &value) noexcept {
-    NOSTD_ASSERT(table != nullptr);
-
-    const K saved_key   = key;
-    const V saved_value = value;
-    const auto spot = detail::find_write_spot(&table->entries, &table->slots, &table->slots_filled, saved_key, Hash{}, Equal{});
-    if (spot.found) {
-        table->entries.data[spot.entry].value = saved_value;
-        return &table->entries.data[spot.entry].value;
-    }
-
-    Hash_Table_Entry<K, V> entry;
-    entry.hash  = spot.hash;
-    entry.slot  = spot.slot;
-    entry.key   = saved_key;
-    entry.value = saved_value;
-    const u32 index = detail::place_entry(&table->entries, &table->slots, &table->slots_filled, entry, spot.reused_tombstone);
-    return &table->entries.data[index].value;
 }
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
@@ -193,10 +169,97 @@ template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     };
 }
 
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr V *add(Hash_Table<K, V, Hash, Equal> *table, const Identity<K> &key, const V &value) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+
+    const V saved     = value;
+    auto result = find_or_add(table, key);
+    *result.value = saved;
+    return result.value;
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr void add(
+        Hash_Table<K, V, Hash, Equal> *table,
+        Slice<const Identity<Hash_Table_Entry<K, V>>> entries) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+    for (const auto &entry : entries) {
+        add(table, entry.key, entry.value);
+    }
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr V *try_add(
+        Hash_Table<K, V, Hash, Equal> *table,
+        const Identity<K> &key,
+        const V &value) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+
+    const V saved     = value;
+    auto result = find_or_add(table, key);
+    if (!result.added) return nullptr;
+    *result.value = saved;
+    return result.value;
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr usize try_add(
+        Hash_Table<K, V, Hash, Equal> *table,
+        Slice<const Identity<Hash_Table_Entry<K, V>>> entries) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+
+    usize added = 0;
+    for (const auto &entry : entries) {
+        if (try_add(table, entry.key, entry.value)) added += 1;
+    }
+    return added;
+}
+
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal, typename U>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
-             Is_Equal_Function<Equal, K, U>
-constexpr auto remove(Hash_Table<K, V, Hash, Equal> *table, const U &key) noexcept
+             Is_Equal_Function<Equal, K, U> && (!requires(const U &keys) { Slice<const K>{keys}; })
+constexpr void remove(Hash_Table<K, V, Hash, Equal> *table, const U &key) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+    if (!try_remove(table, key).removed) [[unlikely]] {
+        NOSTD_ASSERT(false, "Hash table does not contain the key!");
+        NOSTD_PANIC("Hash table does not contain the key!");
+    }
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr void remove(
+        Hash_Table<K, V, Hash, Equal> *table,
+        Slice<const Identity<K>> keys) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+    for (const auto &key : keys) {
+        remove(table, key);
+    }
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr usize try_remove(
+        Hash_Table<K, V, Hash, Equal> *table,
+        Slice<const Identity<K>> keys) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+
+    usize removed = 0;
+    for (const auto &key : keys) {
+        if (try_remove(table, key).removed) removed += 1;
+    }
+    return removed;
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal, typename U>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Hash_Function<Hash, U> &&
+             Is_Equal_Function<Equal, K, U> && (!requires(const U &keys) { Slice<const K>{keys}; })
+constexpr auto try_remove(Hash_Table<K, V, Hash, Equal> *table, const U &key) noexcept
         -> Hash_Table_Remove<V> {
     NOSTD_ASSERT(table != nullptr);
     if (table->slots.size == 0) return {};
@@ -217,6 +280,22 @@ constexpr auto remove(Hash_Table<K, V, Hash, Equal> *table, const U &key) noexce
     };
 }
 
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr V *set(Hash_Table<K, V, Hash, Equal> *table, const Identity<K> &key, const V &value) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+    return add(table, key, value);
+}
+
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
+    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
+constexpr void set(
+        Hash_Table<K, V, Hash, Equal> *table,
+        Slice<const Identity<Hash_Table_Entry<K, V>>> entries) noexcept {
+    NOSTD_ASSERT(table != nullptr);
+    add(table, entries);
+}
+
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal, typename Less>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Less_Function<Less, K>
 constexpr void sort(
@@ -235,6 +314,7 @@ template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
 constexpr void sort(Hash_Table<K, V, Hash, Equal> *table, Allocator allocator = get_allocator()) noexcept {
     static_assert(Is_Less_Comparable<K>, "sort() expects the key type to support <!");
+    NOSTD_ASSERT(table != nullptr);
     sort(table, detail::Hash_Key_Less{}, allocator);
 }
 
@@ -256,6 +336,7 @@ template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
 constexpr void stable_sort(Hash_Table<K, V, Hash, Equal> *table, Allocator allocator = get_allocator()) noexcept {
     static_assert(Is_Less_Comparable<K>, "stable_sort() expects the key type to support <!");
+    NOSTD_ASSERT(table != nullptr);
     stable_sort(table, detail::Hash_Key_Less{}, allocator);
 }
 
@@ -409,22 +490,17 @@ template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
     return detail::are_slots_valid(table.entries, table.slots, table.slots_filled, Hash{}, Equal{});
 }
 
-template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal, typename Less>
+template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal, typename Less = detail::Hash_Key_Less>
     requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K> && Is_Less_Function<Less, K>
-[[nodiscard]] constexpr bool is_sorted(const Hash_Table<K, V, Hash, Equal> &table, const Less &less) noexcept {
+[[nodiscard]] constexpr bool is_sorted(
+        const Hash_Table<K, V, Hash, Equal> &table,
+        const Less &less = {}) noexcept {
     NOSTD_ASSERT(table.entries.data != nullptr || table.entries.size == 0);
 
     for (usize index = 1; index < table.entries.size; index += 1) {
         if (less(table.entries.data[index].key, table.entries.data[index - 1].key)) return false;
     }
     return true;
-}
-
-template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal>
-    requires Is_Hash_Function<Hash, K> && Is_Equal_Function<Equal, K>
-[[nodiscard]] constexpr bool is_sorted(const Hash_Table<K, V, Hash, Equal> &table) noexcept {
-    static_assert(Is_Less_Comparable<K>, "is_sorted() expects the key type to support <!");
-    return is_sorted(table, detail::Hash_Key_Less{});
 }
 
 template <Is_Trivial_Value K, Is_Trivial_Value V, typename Hash, typename Equal, typename U>

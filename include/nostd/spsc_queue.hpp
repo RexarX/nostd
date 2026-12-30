@@ -67,7 +67,7 @@ NOSTD_API void destroy_spsc_blocks(Allocator allocator, SPSC_Block *block) noexc
     return count < left ? position + count : count - left;
 }
 
-template <bool Growable, Is_Trivial_Value T>
+template <bool Require_All, Is_Trivial_Value T>
 [[nodiscard]] inline usize write_spsc(
         SPSC_Ring *ring,
         Slice<T> storage,
@@ -79,7 +79,7 @@ template <bool Growable, Is_Trivial_Value T>
         ring->cached_read = atomic_load(&ring->read, Memory_Order::ACQUIRE);
         const usize room  = capacity - spsc_distance(ring->cached_read, write, capacity);
         if (count > room) {
-            if constexpr (Growable) {
+            if constexpr (Require_All) {
                 return 0;
             } else {
                 if (room == 0) return 0;
@@ -99,9 +99,9 @@ template <Is_Trivial_Value T>
 [[nodiscard]] inline usize read_spsc(
         SPSC_Ring *ring,
         Slice<const Identity<T>> storage,
-        Slice<T> items) noexcept {
+        T *output,
+        usize count) noexcept {
     const usize capacity = storage.size;
-    usize count          = items.size;
     const usize read     = atomic_load(&ring->read, Memory_Order::RELAXED);
     if (count > spsc_distance(read, ring->cached_write, capacity)) {
         ring->cached_write    = atomic_load(&ring->write, Memory_Order::ACQUIRE);
@@ -110,10 +110,12 @@ template <Is_Trivial_Value T>
         if (count > available) count = available;
     }
 
-    const usize index = read < capacity ? read : read - capacity;
-    const usize first = count < capacity - index ? count : capacity - index;
-    copy(items.data, storage.data + index, first);
-    if (count > first) copy(items.data + first, storage.data, count - first);
+    if (output != nullptr) {
+        const usize index = read < capacity ? read : read - capacity;
+        const usize first = count < capacity - index ? count : capacity - index;
+        copy(output, storage.data + index, first);
+        if (count > first) copy(output + first, storage.data, count - first);
+    }
     atomic_store(&ring->read, advance_spsc(read, count, capacity), Memory_Order::RELEASE);
     return count;
 }
@@ -167,7 +169,7 @@ inline void destroy(SPSC_Queue<T, N> *queue) noexcept {
 
 // Returns the number accepted. Only a fixed queue can return a short count.
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline usize push_bulk(
+inline usize push(
         SPSC_Queue<T, N> *queue,
         Slice<const Identity<T>> items) noexcept {
     NOSTD_ASSERT(queue != nullptr);
@@ -195,25 +197,54 @@ template <Is_Trivial_Value T, usize N>
     }
 }
 
+// Uses existing storage only, even for growable queues.
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline bool try_push(SPSC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
-    return push_bulk(queue, {&value, 1}) != 0;
+inline usize try_push(SPSC_Queue<T, N> *queue, Slice<const Identity<T>> items) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
+
+    if constexpr (N == 0) {
+        auto *tail = queue->_tail;
+        if (!tail || items.size == 0) return 0;
+        return detail::write_spsc<false, T>(&tail->ring, {static_cast<T *>(tail->data), tail->capacity}, items);
+    } else {
+        return push(queue, items);
+    }
+}
+
+// Keep C arrays from decaying to a pointer and converting to a single value such as bool.
+template <Is_Trivial_Value T, usize N, usize Count>
+inline usize push(SPSC_Queue<T, N> *queue, const T (&items)[Count]) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return push(queue, Slice<const T>{items});
+}
+
+template <Is_Trivial_Value T, usize N, usize Count>
+inline usize try_push(SPSC_Queue<T, N> *queue, const T (&items)[Count]) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return try_push(queue, Slice<const T>{items});
+}
+
+template <Is_Trivial_Value T, usize N>
+inline bool try_push(SPSC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return try_push(queue, Slice<const T>{&value, 1}) != 0;
 }
 
 template <Is_Trivial_Value T, usize N>
 inline void push(SPSC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
-    if (!try_push(queue, value)) [[unlikely]] {
+    NOSTD_ASSERT(queue != nullptr);
+    if (push(queue, Slice<const T>{&value, 1}) == 0) [[unlikely]] {
         NOSTD_PANIC("SPSC queue is full!");
     }
 }
 
+namespace detail {
+
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline usize pop_bulk(
-        SPSC_Queue<T, N> *queue,
-        Slice<Identity<T>> items) noexcept {
+inline usize pop_spsc(SPSC_Queue<T, N> *queue, Identity<T> *output, usize count) noexcept {
     NOSTD_ASSERT(queue != nullptr);
-    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
-    if (items.size == 0) return 0;
+    if (count == 0) return 0;
 
     if constexpr (N == 0) {
         if (!queue->_head) queue->_head = atomic_load(&queue->_first, Memory_Order::ACQUIRE);
@@ -221,31 +252,62 @@ template <Is_Trivial_Value T, usize N>
         while (auto *block = queue->_head) {
             // Acquire the link before reading the final write position of a sealed ring.
             auto *next = atomic_load(&block->next, Memory_Order::ACQUIRE);
-            popped += detail::read_spsc(&block->ring,
-                    {static_cast<const T *>(block->data), block->capacity}, slice(items, popped));
-            if (popped == items.size || !next) break;
+            popped += read_spsc(&block->ring, {static_cast<const T *>(block->data), block->capacity},
+                    output ? output + popped : nullptr, count - popped);
+            if (popped == count || !next) break;
             queue->_head = next;
         }
         return popped;
     } else {
-        return detail::read_spsc(&queue->_ring, queue->data, items);
+        return read_spsc(&queue->_ring, queue->data, output, count);
     }
 }
 
-template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline auto try_pop(SPSC_Queue<T, N> *queue) noexcept -> Queue_Pop_Result<T> {
-    Queue_Pop_Result<T> result;
-    result.popped = pop_bulk(queue, {&result.value, 1}) != 0;
-    return result;
-}
+} // namespace detail
 
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline T pop(SPSC_Queue<T, N> *queue) noexcept {
+inline T pop(SPSC_Queue<T, N> *queue) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+
     const auto result = try_pop(queue);
     if (!result.popped) [[unlikely]] {
         NOSTD_PANIC("SPSC queue is empty!");
     }
     return result.value;
+}
+
+template <Is_Trivial_Value T, usize N>
+inline usize pop(SPSC_Queue<T, N> *queue, usize count) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return detail::pop_spsc(queue, nullptr, count);
+}
+
+template <Is_Trivial_Value T, usize N>
+inline usize pop(SPSC_Queue<T, N> *queue, Slice<Identity<T>> items) noexcept {
+    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
+    return detail::pop_spsc(queue, items.data, items.size);
+}
+
+template <Is_Trivial_Value T, usize N>
+inline auto try_pop(SPSC_Queue<T, N> *queue) noexcept -> Queue_Pop_Result<T> {
+    NOSTD_ASSERT(queue != nullptr);
+
+    Queue_Pop_Result<T> result;
+    result.popped = pop(queue, {&result.value, 1}) != 0;
+    return result;
+}
+
+template <Is_Trivial_Value T, usize N>
+inline usize try_pop(SPSC_Queue<T, N> *queue, usize count) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return pop(queue, count);
+}
+
+// Batch pops never wait. Both names return the number consumed.
+template <Is_Trivial_Value T, usize N>
+inline usize try_pop(SPSC_Queue<T, N> *queue, Slice<Identity<T>> items) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return pop(queue, items);
 }
 
 template <Is_Character Char, Is_Trivial_Value T, usize N>
@@ -276,13 +338,19 @@ inline void format_one(Basic_Format_Buffer<Char> *buffer, const SPSC_Queue<T, N>
 }
 
 // Exact while idle. Growable queues scan retained rings.
-// Concurrent pushes or pops can make either query approximate.
+// Concurrent pushes or pops can make these queries approximate.
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline usize get_size(const SPSC_Queue<T, N> &queue) noexcept;
 
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline bool is_empty(const SPSC_Queue<T, N> &queue) noexcept {
     return nostd::get_size(queue) == 0;
+}
+
+template <Is_Trivial_Value T, usize N>
+    requires (N > 0)
+[[nodiscard]] inline bool is_full(const SPSC_Queue<T, N> &queue) noexcept {
+    return nostd::get_size(queue) >= N;
 }
 
 template <Is_Trivial_Value T, usize N>

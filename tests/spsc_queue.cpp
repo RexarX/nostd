@@ -19,7 +19,7 @@ void produce(void *data) noexcept {
     for (int i = 0; i < ITEM_COUNT;) {
         const int values[] = {i, i + 1, i + 2, i + 3, i + 4};
         const usize count  = ITEM_COUNT - i < 5 ? static_cast<usize>(ITEM_COUNT - i) : 5;
-        const usize sent   = push_bulk(queue, {values, count});
+        const usize sent   = push(queue, {values, count});
         if (!sent) yield_thread();
         i += static_cast<int>(sent);
     }
@@ -34,7 +34,7 @@ void check_transfer() {
     while (expected != ITEM_COUNT) {
         CHECK(get_size(queue) <= (N == 0 ? static_cast<usize>(ITEM_COUNT) : N));
         int values[13]       = {};
-        const usize received = pop_bulk(&queue, values);
+        const usize received = pop(&queue, values);
         if (!received) yield_thread();
         for (usize i = 0; i < received; i += 1) {
             CHECK(values[i] == expected);

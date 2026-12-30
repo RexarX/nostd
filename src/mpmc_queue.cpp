@@ -153,6 +153,8 @@ usize push_mpmc(
             node             = fresh++;
             node->references = 2;
         } else if (!node) {
+            // A growable queue without a storage argument can only reuse spare nodes.
+            if (!slots) break;
             usize index = atomic_load(used);
             while (index < capacity && !atomic_compare_exchange_weak(used, &index, index + 1)) {}
             if (index == capacity) break;
@@ -216,7 +218,7 @@ usize pop_mpmc(MPMC_State *state, void *items, usize count, usize size) noexcept
         for (usize i = 0; i < popped; i += 1) {
             auto *node = next;
             if (node != last) next = atomic_load(&node->next, Memory_Order::RELAXED);
-            copy_memory(static_cast<u8 *>(items) + i * size, node->data, size);
+            if (items) copy_memory(static_cast<u8 *>(items) + i * size, node->data, size);
             if (drop_references(node, node == last ? 1 : 2)) {
                 if (!end) end = node;
                 node->free_next = spare;

@@ -95,8 +95,9 @@ static constexpr bool dynamic_bits_work() noexcept {
 
     Dynamic_Bit_Set bits;
     init(&bits, 9);
-    reserve(&bits, 100);
+    if (!try_reserve(&bits, 100)) return false;
     if (get_capacity(bits) < 100 || bits.size != 9) return false;
+    if (!try_shrink_to_fit(&bits) || get_capacity(bits) != 16) return false;
     auto iterator = begin(bits);
     if (&(iterator += 9) != &iterator || iterator != end(bits)) return false;
     if (&(iterator -= 9) != &iterator || iterator != begin(bits)) return false;
@@ -152,7 +153,24 @@ static constexpr bool dynamic_bits_work() noexcept {
 
 static_assert(dynamic_bits_work());
 
+static constexpr bool bit_set_batches() noexcept {
+    Dynamic_Bit_Set bits;
+    constexpr bool input[] = {true, false, true, false, true};
+    if (try_append(&bits, input)) return false;
+    reserve(&bits, 8);
+    if (!try_append(&bits, input) || try_append(&bits, input) || bits.size != 5) return false;
+    append(&bits, input);
+    if (bits.size != 10 || try_remove(&bits, 8, 3)) return false;
+    remove(&bits, 1, 6);
+    if (bits.size != 4 || !bits[0] || !bits[1] || bits[2] || !bits[3]) return false;
+    destroy(&bits);
+    return true;
+}
+
+static_assert(bit_set_batches());
+
 void test_bit_set() {
+    CHECK(bit_set_batches());
     CHECK(bit_set_works());
     CHECK(dynamic_bits_work());
     Bit_Set<9> fixed;

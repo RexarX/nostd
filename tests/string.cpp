@@ -102,7 +102,23 @@ bool accepts_view(String_View view) {
 
 } // namespace
 
+static constexpr bool string_batches() noexcept {
+    Static_String<4> fixed;
+    if (!try_insert(&fixed, 0, "abcd") || try_insert(&fixed, 2, "e")) return false;
+    if (!try_remove(&fixed, 1, 2) || fixed != "ad") return false;
+    String text;
+    reserve(&text, 6);
+    if (!try_append(&text, "abc") || !try_insert(&text, 1, text) || text != "aabcbc") return false;
+    if (try_append(&text, "x") || try_remove(&text, 2, USIZE_MAX) || text.data[6] != 0) return false;
+    if (!try_remove(&text, 1, 3) || text != "abc" || text.data[3] != 0) return false;
+    destroy(&text);
+    return true;
+}
+
+static_assert(string_batches());
+
 void test_string() {
+    CHECK(string_batches());
     CHECK(comptime_static_string());
 #if NOSTD_HAS_CONSTEXPR_ALLOCATION
     CHECK(comptime_string());

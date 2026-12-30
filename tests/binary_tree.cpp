@@ -27,6 +27,26 @@ struct Pair {
     return right < left;
 }
 
+constexpr bool limited_tree_works() noexcept {
+    Binary_Tree<int> tree;
+    if (try_insert(&tree, 2).node != 0 || tree.nodes.size != 0) return false;
+    reserve(&tree, 3);
+    const auto root = try_insert(&tree, 2, descending);
+    if (!root.inserted || !try_insert(&tree, 1, descending).inserted || !try_insert(&tree, 3, descending).inserted) {
+        return false;
+    }
+    const auto duplicate = try_insert(&tree, 2, descending);
+    if (duplicate.inserted || duplicate.node != root.node || try_insert(&tree, 4, descending).node != 0) return false;
+    if (try_remove_node(&tree, 0) || try_remove_node(&tree, U32_MAX)) return false;
+    if (!try_remove_node(&tree, root.node) || try_remove_node(&tree, root.node)) return false;
+    const auto reused = try_insert(&tree, 4, descending);
+    if (!reused.inserted || reused.node != root.node || tree.size != 3 || !is_valid(tree, descending)) return false;
+    destroy(&tree);
+    return true;
+}
+
+static_assert(limited_tree_works());
+
 constexpr int comptime_binary_tree() noexcept {
     Binary_Tree<int> values;
     for (int item = 1; item <= 7; item += 1) {
@@ -46,7 +66,7 @@ constexpr int comptime_binary_tree() noexcept {
     }
     if (is_live_tree_node(values, 0) || try_get_value(values, 0) != nullptr) return 0;
     const u32 four = find_node(values, 4);
-    if (!remove(&values, 4) || !is_valid(values) || contains(values, 4)) return 0;
+    if (!try_remove(&values, 4) || !is_valid(values) || contains(values, 4)) return 0;
     if (is_live_tree_node(values, four) || try_get_value(values, four) != nullptr) return 0;
 
     auto iterator = begin(values);
@@ -125,7 +145,34 @@ void insert_keys(Binary_Tree<int> *tree, const int *keys, usize count) {
 
 } // namespace
 
+static constexpr bool binary_tree_batches() noexcept {
+    Binary_Tree<int> tree;
+    constexpr int input[] = {2, 1, 2, 3, 4};
+    constexpr int keys[]  = {2, 2, 5};
+    reserve(&tree, 3);
+    if (try_insert(&tree, input, descending) != 3 || !is_valid(tree, descending)) return false;
+    if (try_remove(&tree, keys, descending) != 1 || tree.size != 2) return false;
+    if (insert(&tree, input, descending) != 2 || !is_valid(tree, descending)) return false;
+    const u32 root    = tree.root;
+    const u32 nodes[] = {root, root, 0, U32_MAX};
+    if (try_remove_nodes(&tree, nodes) != 1 || !is_valid(tree, descending)) return false;
+    const u32 ends[] = {get_first(tree), get_last(tree)};
+    remove_nodes(&tree, ends);
+    if (tree.size != 1 || !is_valid(tree, descending)) return false;
+    clear(&tree);
+    insert(&tree, keys);
+    constexpr int unique[] = {2, 5};
+    remove(&tree, unique);
+    if (!is_empty(tree)) return false;
+    destroy(&tree);
+    return true;
+}
+
+static_assert(binary_tree_batches());
+
 void test_binary_tree() {
+    CHECK(binary_tree_batches());
+    CHECK(limited_tree_works());
     CHECK(comptime_binary_tree() == 1);
     Binary_Tree<int> values;
     CHECK(is_empty(values));
@@ -143,7 +190,7 @@ void test_binary_tree() {
           "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]");
     CHECK(!insert(&values, *get_value(values, get_first(values))).inserted);
     for (int item = 1; item <= 24; item += 1) {
-        CHECK(remove(&values, item));
+        CHECK(try_remove(&values, item));
         CHECK(is_valid(values));
         CHECK(!contains(values, item));
     }
@@ -188,11 +235,11 @@ void test_binary_tree() {
     CHECK(reused.node == removed);
     CHECK(is_valid(mixed));
     for (int key : shuffled) {
-        CHECK(remove(&mixed, key));
+        CHECK(try_remove(&mixed, key));
         CHECK(is_valid(mixed));
     }
     CHECK(is_empty(mixed));
-    CHECK(!remove(&mixed, 1));
+    CHECK(!try_remove(&mixed, 1));
     destroy(&mixed);
     destroy(&widened);
 
@@ -209,6 +256,8 @@ void test_binary_tree() {
     CHECK(max(reversed) == *get_value(reversed, get_last(reversed)));
     CHECK(min(reversed) == 5);
     CHECK(max(reversed) == 1);
+    remove(&reversed, 3, descending);
+    CHECK(!try_remove(&reversed, 3, descending) && is_valid(reversed, descending));
     destroy(&reversed);
 
     Binary_Tree<Pair> pairs;
@@ -267,17 +316,18 @@ void test_binary_tree() {
     destroy_temporary_storage();
 
     Binary_Tree<int> fitted;
-    reserve(&fitted, 32);
+    CHECK(!try_reserve(&fitted, USIZE_MAX));
+    CHECK(try_reserve(&fitted, 32));
     const Binary_Tree_Insert low  = insert(&fitted, 1);
     const Binary_Tree_Insert high = insert(&fitted, 3);
     CHECK(low.inserted && high.inserted);
     CHECK(fitted.nodes.capacity > fitted.nodes.size);
-    shrink_to_fit(&fitted);
+    CHECK(try_shrink_to_fit(&fitted));
     CHECK(fitted.nodes.capacity == fitted.nodes.size);
     CHECK(is_valid(fitted));
     CHECK(*get_value(fitted, low.node) == 1);
     CHECK(*get_value(fitted, high.node) == 3);
-    CHECK(remove(&fitted, 1));
+    remove(&fitted, 1);
     shrink_to_fit(&fitted);
     CHECK(fitted.nodes.capacity == fitted.nodes.size);
     CHECK(is_valid(fitted));

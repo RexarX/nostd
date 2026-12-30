@@ -11,6 +11,7 @@
 #include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/detail/format_string.hpp>
+#include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
 
@@ -165,9 +166,24 @@ constexpr void destroy(Dynamic_Bit_Set *set) noexcept {
     set->size = 0;
 }
 
+[[nodiscard]] constexpr bool try_reserve(Dynamic_Bit_Set *set, usize capacity) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    return try_reserve(&set->bytes, detail::bit_byte_count(capacity));
+}
+
 constexpr void reserve(Dynamic_Bit_Set *set, usize capacity) noexcept {
     NOSTD_ASSERT(set != nullptr);
     reserve(&set->bytes, detail::bit_byte_count(capacity));
+}
+
+[[nodiscard]] constexpr bool try_shrink_to_fit(Dynamic_Bit_Set *set) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    return try_shrink_to_fit(&set->bytes);
+}
+
+constexpr void shrink_to_fit(Dynamic_Bit_Set *set) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    shrink_to_fit(&set->bytes);
 }
 
 constexpr void resize(Dynamic_Bit_Set *set, usize size) noexcept {
@@ -242,7 +258,24 @@ constexpr void append(Dynamic_Bit_Set *set, bool value) noexcept {
     set_bit(set, index, value);
 }
 
-[[nodiscard]] constexpr bool try_append(Dynamic_Bit_Set *set, bool value) noexcept {
+constexpr void append(Dynamic_Bit_Set *set, Slice<const bool> values) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+
+    const usize start = set->size;
+    resize(set, checked_add(start, values.size));
+    for (usize index = 0; index < values.size; index += 1) {
+        set_bit(set, start + index, values[index]);
+    }
+}
+
+// A C array would otherwise decay to a pointer and convert to a single true bit.
+template <usize N>
+constexpr void append(Dynamic_Bit_Set *set, const bool (&values)[N]) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    append(set, Slice<const bool>{values});
+}
+
+constexpr bool try_append(Dynamic_Bit_Set *set, bool value) noexcept {
     NOSTD_ASSERT(set != nullptr);
 
     const usize capacity = detail::bit_capacity(set->bytes.capacity);
@@ -254,24 +287,39 @@ constexpr void append(Dynamic_Bit_Set *set, bool value) noexcept {
     return true;
 }
 
-[[nodiscard]] constexpr bool try_remove(Dynamic_Bit_Set *set, usize index) noexcept {
+constexpr bool try_append(Dynamic_Bit_Set *set, Slice<const bool> values) noexcept {
     NOSTD_ASSERT(set != nullptr);
 
-    if (index >= set->size) [[unlikely]] {
-        return false;
-    }
-    for (usize current = index; current + 1 < set->size; current += 1) {
-        set_bit(set, current, (*set)[current + 1]);
-    }
-    resize(set, set->size - 1);
+    if (values.size > detail::bit_capacity(set->bytes.capacity) - set->size) return false;
+    append(set, values);
     return true;
 }
 
-constexpr void remove(Dynamic_Bit_Set *set, usize index) noexcept {
+template <usize N>
+constexpr bool try_append(Dynamic_Bit_Set *set, const bool (&values)[N]) noexcept {
     NOSTD_ASSERT(set != nullptr);
-    if (!try_remove(set, index)) [[unlikely]] {
-        NOSTD_ASSERT(false, "Bit_Set index (%) is out of bounds (size: %)!", index, set->size);
-        NOSTD_PANIC("Bit_Set index is out of bounds!");
+    return try_append(set, Slice<const bool>{values});
+}
+
+constexpr bool try_remove(Dynamic_Bit_Set *set, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+
+    if (index > set->size || count > set->size - index) [[unlikely]] {
+        return false;
+    }
+    if (count == 0) return true;
+    for (usize current = index; current < set->size - count; current += 1) {
+        set_bit(set, current, (*set)[current + count]);
+    }
+    resize(set, set->size - count);
+    return true;
+}
+
+constexpr void remove(Dynamic_Bit_Set *set, usize index, usize count = 1) noexcept {
+    NOSTD_ASSERT(set != nullptr);
+    if (!try_remove(set, index, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Bit_Set range (index: %, count: %) is out of bounds (size: %)!", index, count, set->size);
+        NOSTD_PANIC("Bit_Set range is out of bounds!");
     }
 }
 
@@ -362,7 +410,7 @@ constexpr auto operator+=(
         Bit_Iterator<N> &iterator,
         ssize offset) noexcept -> Bit_Iterator<N> & {
     if (offset >= 0) {
-        const usize steps = static_cast<usize>(offset);
+        const auto steps = static_cast<usize>(offset);
         NOSTD_ASSERT(steps <= N - iterator.index);
         iterator.index += steps;
     } else {
@@ -378,8 +426,9 @@ constexpr auto operator+=(
         ssize offset) noexcept -> Dynamic_Bit_Iterator & {
     if (offset == 0) return iterator;
     NOSTD_ASSERT(iterator.set != nullptr);
+
     if (offset >= 0) {
-        const usize steps = static_cast<usize>(offset);
+        const auto steps = static_cast<usize>(offset);
         NOSTD_ASSERT(steps <= iterator.set->size - iterator.index);
         iterator.index += steps;
     } else {
@@ -395,7 +444,7 @@ constexpr auto operator-=(
         Bit_Iterator<N> &iterator,
         ssize offset) noexcept -> Bit_Iterator<N> & {
     if (offset >= 0) {
-        const usize steps = static_cast<usize>(offset);
+        const auto steps = static_cast<usize>(offset);
         NOSTD_ASSERT(steps <= iterator.index);
         iterator.index -= steps;
     } else {
@@ -411,8 +460,9 @@ constexpr auto operator-=(
         ssize offset) noexcept -> Dynamic_Bit_Iterator & {
     if (offset == 0) return iterator;
     NOSTD_ASSERT(iterator.set != nullptr);
+
     if (offset >= 0) {
-        const usize steps = static_cast<usize>(offset);
+        const auto steps = static_cast<usize>(offset);
         NOSTD_ASSERT(steps <= iterator.index);
         iterator.index -= steps;
     } else {
@@ -595,12 +645,14 @@ constexpr void sort(Dynamic_Bit_Set *set, const Less &less = {}) noexcept {
 template <usize N, typename Less = detail::Sort_Less_Than>
     requires Is_Less_Function<Less, bool>
 constexpr void stable_sort(Bit_Set<N> *set, const Less &less = {}) noexcept {
+    NOSTD_ASSERT(set != nullptr);
     sort(set, less);
 }
 
 template <typename Less = detail::Sort_Less_Than>
     requires Is_Less_Function<Less, bool>
 constexpr void stable_sort(Dynamic_Bit_Set *set, const Less &less = {}) noexcept {
+    NOSTD_ASSERT(set != nullptr);
     sort(set, less);
 }
 

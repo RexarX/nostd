@@ -9,6 +9,7 @@
 #include <nostd/string_view.hpp>
 #include <nostd/mem/allocator.hpp>
 #include <nostd/mem/arena.hpp>
+#include <nostd/mem/bump.hpp>
 #include <nostd/mem/common.hpp>
 #include <nostd/mem/temporary_storage.hpp>
 #include <nostd/detail/hash_slots.hpp>
@@ -146,9 +147,9 @@ constexpr int comptime_hash_table() noexcept {
     add(&copy, 2, 20);
     if (status == 1 && (values != copy || hash(values) != hash(copy))) status = 9;
 
-    const Hash_Table_Remove<int> removed = remove(&values, 2);
+    const Hash_Table_Remove<int> removed = try_remove(&values, 2);
     if (status == 1 && (!removed.removed || removed.value != 20 || contains(values, 2) || !is_valid(values))) status = 10;
-    const Hash_Table_Remove<int> missing = remove(&values, 2);
+    const Hash_Table_Remove<int> missing = try_remove(&values, 2);
     if (status == 1 && missing.removed) status = 11;
 
     const Hash_Table_Find_Or_Add<int> created = find_or_add(&values, 4);
@@ -186,7 +187,28 @@ constexpr int comptime_hash_table() noexcept {
 
 } // namespace
 
+static constexpr bool hash_table_batches() noexcept {
+    Hash_Table<int, int> table;
+    constexpr Hash_Table_Entry<int, int> input[] = {
+        {.key = 1, .value = 10},
+        {.key = 2, .value = 20},
+        {.key = 1, .value = 30}
+    };
+    constexpr int keys[] = {1, 1, 4};
+    if (try_add(&table, input) != 2 || *find(table, 1) != 10) return false;
+    set(&table, input);
+    if (*find(table, 1) != 30 || try_remove(&table, keys) != 1 || !is_valid(table)) return false;
+    constexpr int rest[] = {2};
+    remove(&table, rest);
+    if (!is_empty(table)) return false;
+    destroy(&table);
+    return true;
+}
+
+static_assert(hash_table_batches());
+
 void test_hash_table() {
+    CHECK(hash_table_batches());
     CHECK(comptime_hash_table() == 1);
 
     Hash_Table<int, int> values;
@@ -248,7 +270,7 @@ void test_hash_table() {
     for (int round = 0; round < 50; round += 1) {
         add(&churn, round, round);
         CHECK(is_valid(churn));
-        const Hash_Table_Remove<int> gone = remove(&churn, round);
+        const Hash_Table_Remove<int> gone = try_remove(&churn, round);
         CHECK(gone.removed && gone.value == round);
         CHECK(is_valid(churn));
     }
@@ -264,7 +286,8 @@ void test_hash_table() {
     destroy(&churn);
 
     Hash_Table<int, int> reserved;
-    reserve(&reserved, 20);
+    CHECK(!try_reserve(&reserved, USIZE_MAX));
+    CHECK(try_reserve(&reserved, 20));
     const usize reserved_slots = reserved.slots.size;
     for (int key = 0; key < 20; key += 1) {
         add(&reserved, key, key);
@@ -278,7 +301,7 @@ void test_hash_table() {
     add(&ordered, 1, 10);
     add(&ordered, 3, 30);
     add(&ordered, 4, 40);
-    CHECK(remove(&ordered, 4).removed);
+    remove(&ordered, 4);
     CHECK(!is_sorted(ordered));
     const u64 ordered_hash = hash(ordered);
     sort(&ordered);
@@ -346,12 +369,14 @@ void test_hash_table() {
     destroy(&narrow);
 
     Hash_Table<String_View, int, Case_Insensitive_Hash, Case_Insensitive_Equal> names;
-    add(&names, "Hello", 1);
+    CHECK(try_add(&names, "Hello", 1) != nullptr);
+    CHECK(try_add(&names, "HELLO", 3) == nullptr);
     CHECK(contains(names, "HELLO"));
     CHECK(*find(names, "hello") == 1);
     CHECK(count(names, "Hello") == 1);
     CHECK(count(names, "HELLO") == 0);
-    set(&names, "HELLO", 2);
+    int *updated = add(&names, "HELLO", 2);
+    CHECK(updated == find(&names, "Hello"));
     CHECK(names.entries.size == 1);
     CHECK(*find(names, "Hello") == 2);
     CHECK(is_valid(names));
@@ -368,7 +393,7 @@ void test_hash_table() {
         if (value == nullptr || *value != key) collisions_found = false;
     }
     CHECK(collisions_found);
-    CHECK(remove(&collided, 15).removed);
+    CHECK(try_remove(&collided, 15).removed);
     CHECK(!contains(collided, 15));
     CHECK(contains(collided, 31));
     CHECK(is_valid(collided));
@@ -386,16 +411,32 @@ void test_hash_table() {
     CHECK(is_valid(labels));
     destroy(&labels);
 
+    // Enough space for replacement slots, but no room to move the entries.
+    constexpr usize SLOT_COUNT = HASH_TABLE_MIN_SLOTS + detail::get_slot_count_for(40);
+    alignas(Hash_Table_Entry<int, int>) u8 storage[2 * sizeof(Hash_Table_Entry<int, int>) + SLOT_COUNT * sizeof(u32)] = {};
+    Bump bump;
+    init(&bump, storage, sizeof(storage));
+    Hash_Table<int, int> limited;
+    init(&limited, 2, to_allocator(&bump));
+    add(&limited, 1, 42);
+    const auto *entries = limited.entries.data;
+    const auto *slots   = limited.slots.data;
+    CHECK(!try_reserve(&limited, 40));
+    CHECK(!try_shrink_to_fit(&limited));
+    CHECK(limited.entries.data == entries && limited.slots.data == slots);
+    CHECK(limited.entries.capacity == 2 && is_valid(limited) && *find(limited, 1) == 42);
+    destroy(&limited);
+
     Hash_Table<int, int> fitted;
     for (int key = 0; key < 20; key += 1) {
         add(&fitted, key, key);
     }
     CHECK(fitted.slots.size > HASH_TABLE_MIN_SLOTS);
     for (int key = 0; key < 18; key += 1) {
-        CHECK(remove(&fitted, key).removed);
+        CHECK(try_remove(&fitted, key).removed);
     }
     const usize grown_slots = fitted.slots.size;
-    shrink_to_fit(&fitted);
+    CHECK(try_shrink_to_fit(&fitted));
     CHECK(fitted.slots.size < grown_slots);
     CHECK(fitted.slots.size == HASH_TABLE_MIN_SLOTS);
     CHECK(is_valid(fitted));
@@ -416,7 +457,7 @@ void test_hash_table() {
     CHECK(contains(wide_keys, 7));
     CHECK(*find(wide_keys, 7) == 70);
     CHECK(count(wide_keys, 7) == 1);
-    const Hash_Table_Remove<int> wide_removed = remove(&wide_keys, 7);
+    const Hash_Table_Remove<int> wide_removed = try_remove(&wide_keys, 7);
     CHECK(wide_removed.removed && wide_removed.value == 70);
     CHECK(!contains(wide_keys, 7));
     destroy(&wide_keys);
@@ -425,7 +466,7 @@ void test_hash_table() {
     add(&words, "hello", 1);
     CHECK(contains(words, "hello"));
     CHECK(*find(words, "hello") == 1);
-    CHECK(remove(&words, "hello").removed);
+    CHECK(try_remove(&words, "hello").removed);
     destroy(&words);
 
     Arena arena;

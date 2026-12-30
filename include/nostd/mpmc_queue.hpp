@@ -124,7 +124,7 @@ inline void destroy(MPMC_Queue<T, N> *queue) noexcept {
 // Publishes the accepted prefix together. In-flight operations can temporarily
 // hold slots in a fixed queue. Retry a short push after consumers make progress.
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline usize push_bulk(
+inline usize push(
         MPMC_Queue<T, N> *queue,
         Slice<const Identity<T>> items) noexcept {
     NOSTD_ASSERT(queue != nullptr);
@@ -139,20 +139,66 @@ template <Is_Trivial_Value T, usize N>
     }
 }
 
-template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline bool try_push(MPMC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
-    return push_bulk(queue, {&value, 1}) != 0;
+// Keep C arrays from decaying to a pointer and converting to a single value such as bool.
+template <Is_Trivial_Value T, usize N, usize Count>
+inline usize push(MPMC_Queue<T, N> *queue, const T (&items)[Count]) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return push(queue, Slice<const T>{items});
 }
 
 template <Is_Trivial_Value T, usize N>
 inline void push(MPMC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
-    if (!try_push(queue, value)) [[unlikely]] {
+    NOSTD_ASSERT(queue != nullptr);
+    if (push(queue, Slice<const T>{&value, 1}) == 0) [[unlikely]] {
         NOSTD_PANIC("MPMC queue has no available slot!");
     }
 }
 
+// Uses existing storage only, even for growable queues.
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline usize pop_bulk(
+inline usize try_push(MPMC_Queue<T, N> *queue, Slice<const Identity<T>> items) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
+
+    if constexpr (N == 0) {
+        return detail::push_mpmc(&queue->_state, nullptr, nullptr, nullptr, 0,
+                items.data, items.size, sizeof(T), alignof(T));
+    } else {
+        return push(queue, items);
+    }
+}
+
+template <Is_Trivial_Value T, usize N, usize Count>
+inline usize try_push(MPMC_Queue<T, N> *queue, const T (&items)[Count]) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return try_push(queue, Slice<const T>{items});
+}
+
+template <Is_Trivial_Value T, usize N>
+inline bool try_push(MPMC_Queue<T, N> *queue, const Identity<T> &value) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return try_push(queue, Slice<const T>{&value, 1}) != 0;
+}
+
+template <Is_Trivial_Value T, usize N>
+inline T pop(MPMC_Queue<T, N> *queue) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+
+    const auto result = try_pop(queue);
+    if (!result.popped) [[unlikely]] {
+        NOSTD_PANIC("MPMC queue is empty!");
+    }
+    return result.value;
+}
+
+template <Is_Trivial_Value T, usize N>
+inline usize pop(MPMC_Queue<T, N> *queue, usize count) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return detail::pop_mpmc(&queue->_state, nullptr, count, sizeof(T));
+}
+
+template <Is_Trivial_Value T, usize N>
+inline usize pop(
         MPMC_Queue<T, N> *queue,
         Slice<Identity<T>> items) noexcept {
     NOSTD_ASSERT(queue != nullptr);
@@ -161,19 +207,25 @@ template <Is_Trivial_Value T, usize N>
 }
 
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline auto try_pop(MPMC_Queue<T, N> *queue) noexcept -> Queue_Pop_Result<T> {
+inline auto try_pop(MPMC_Queue<T, N> *queue) noexcept -> Queue_Pop_Result<T> {
+    NOSTD_ASSERT(queue != nullptr);
+
     Queue_Pop_Result<T> result;
-    result.popped = pop_bulk(queue, {&result.value, 1}) != 0;
+    result.popped = pop(queue, {&result.value, 1}) != 0;
     return result;
 }
 
 template <Is_Trivial_Value T, usize N>
-[[nodiscard]] inline T pop(MPMC_Queue<T, N> *queue) noexcept {
-    const auto result = try_pop(queue);
-    if (!result.popped) [[unlikely]] {
-        NOSTD_PANIC("MPMC queue is empty!");
-    }
-    return result.value;
+inline usize try_pop(MPMC_Queue<T, N> *queue, usize count) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    return pop(queue, count);
+}
+
+template <Is_Trivial_Value T, usize N>
+inline usize try_pop(MPMC_Queue<T, N> *queue, Slice<Identity<T>> items) noexcept {
+    NOSTD_ASSERT(queue != nullptr);
+    NOSTD_ASSERT(items.data != nullptr || items.size == 0);
+    return pop(queue, items);
 }
 
 template <Is_Character Char, Is_Trivial_Value T, usize N>
@@ -188,7 +240,7 @@ inline void format_one(Basic_Format_Buffer<Char> *buffer, const MPMC_Queue<T, N>
     append(buffer, static_cast<Char>(']'));
 }
 
-// Exact while idle. During concurrent pushes or pops, both queries are approximate.
+// Exact while idle. During concurrent pushes or pops, these queries are approximate.
 // The count can include batches awaiting publication and entries being removed.
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline usize get_size(const MPMC_Queue<T, N> &queue) noexcept;
@@ -196,6 +248,12 @@ template <Is_Trivial_Value T, usize N>
 template <Is_Trivial_Value T, usize N>
 [[nodiscard]] inline bool is_empty(const MPMC_Queue<T, N> &queue) noexcept {
     return nostd::get_size(queue) == 0;
+}
+
+template <Is_Trivial_Value T, usize N>
+    requires (N > 0)
+[[nodiscard]] inline bool is_full(const MPMC_Queue<T, N> &queue) noexcept {
+    return nostd::get_size(queue) >= N;
 }
 
 template <Is_Trivial_Value T, usize N>

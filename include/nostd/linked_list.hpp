@@ -133,6 +133,13 @@ constexpr void write_list_values(Linked_List<T> *list, Slice<const Identity<T>> 
     }
 }
 
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool has_list_room(const Linked_List<T> &list, usize count) noexcept {
+    // All slots except the sentinel and live nodes are available, including free nodes.
+    return count == 0 || (list.nodes.capacity > list.size && count < list.nodes.capacity - list.size &&
+                          count <= U32_MAX - list.size);
+}
+
 } // namespace detail
 
 template <Is_Trivial_Value T>
@@ -182,22 +189,35 @@ constexpr void clear(Linked_List<T> *list) noexcept {
 }
 
 template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool try_reserve(Linked_List<T> *list, usize capacity) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (capacity == 0) return true;
+    usize slots = 0;
+    return capacity <= U32_MAX && try_add(&slots, capacity, usize{1}) && try_reserve(&list->nodes, slots);
+}
+
+template <Is_Trivial_Value T>
 constexpr void reserve(Linked_List<T> *list, usize capacity) noexcept {
     NOSTD_ASSERT(list != nullptr);
-    if (capacity == 0) return;
-    if (capacity > U32_MAX) [[unlikely]] {
+
+    if (try_reserve(list, capacity)) [[likely]] {
+        return;
+    }
+    if (capacity > U32_MAX || capacity == USIZE_MAX) [[unlikely]] {
         NOSTD_ASSERT(false, "Linked list capacity (%) exceeds u32!", capacity);
         NOSTD_PANIC("Linked list capacity exceeds u32!");
     }
-
-    usize slots = 0;
-    if (!try_add(&slots, capacity, usize{1})) [[unlikely]] {
-        NOSTD_PANIC("Linked list capacity exceeds u32!");
-    }
-    reserve(&list->nodes, slots);
+    NOSTD_PANIC("Linked list allocation failed!");
 }
 
 // Drops spare slot storage. Live and free indices stay valid.
+template <Is_Trivial_Value T>
+[[nodiscard]] constexpr bool try_shrink_to_fit(Linked_List<T> *list) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    return try_shrink_to_fit(&list->nodes);
+}
+
 template <Is_Trivial_Value T>
 constexpr void shrink_to_fit(Linked_List<T> *list) noexcept {
     NOSTD_ASSERT(list != nullptr);
@@ -207,6 +227,7 @@ constexpr void shrink_to_fit(Linked_List<T> *list) noexcept {
 template <Is_Trivial_Value T>
 constexpr void fill(Linked_List<T> *list, const T &value) noexcept {
     NOSTD_ASSERT(list != nullptr);
+
     if (list->size == 0) return;
     for (u32 node = list->nodes[0].next; node != 0; node = list->nodes[node].next) {
         list->nodes[node].value = value;
@@ -214,11 +235,11 @@ constexpr void fill(Linked_List<T> *list, const T &value) noexcept {
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr u32 append(Linked_List<T> *list, const T &value) noexcept {
+constexpr u32 append(Linked_List<T> *list, const T &value) noexcept {
     NOSTD_ASSERT(list != nullptr);
 
     const T saved   = value;
-    const u32 index = detail::acquire_list_node(list);
+    u32 index = detail::acquire_list_node(list);
     detail::link_before(list, 0, index);
     list->nodes.data[index].value = saved;
     list->size += 1;
@@ -226,11 +247,28 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr u32 prepend(Linked_List<T> *list, const T &value) noexcept {
+constexpr void append(Linked_List<T> *list, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    for (usize index = 0; index < values.size; index += 1) {
+        append(list, values[index]);
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_append(Linked_List<T> *list, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (!detail::has_list_room(*list, values.size)) return false;
+    append(list, values);
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr u32 prepend(Linked_List<T> *list, const T &value) noexcept {
     NOSTD_ASSERT(list != nullptr);
 
     const T saved    = value;
-    const u32 index  = detail::acquire_list_node(list);
+    u32 index  = detail::acquire_list_node(list);
     const u32 before = list->nodes.data[0].next;
     detail::link_before(list, before, index);
     list->nodes.data[index].value = saved;
@@ -239,15 +277,32 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr u32 insert_after(Linked_List<T> *list, u32 node, const T &value) noexcept {
+constexpr void prepend(Linked_List<T> *list, Slice<const Identity<T>> values) noexcept {
     NOSTD_ASSERT(list != nullptr);
-    NOSTD_ASSERT(is_live_node(*list, node), "Linked list node (%) is not live!", node);
-    if (node == 0 || list->nodes.data == nullptr || node >= list->nodes.size) [[unlikely]] {
+    for (usize index = values.size; index > 0; index -= 1) {
+        prepend(list, values[index - 1]);
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_prepend(Linked_List<T> *list, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (!detail::has_list_room(*list, values.size)) return false;
+    prepend(list, values);
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr u32 insert_after(Linked_List<T> *list, u32 node, const T &value) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (!is_live_node(*list, node)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Linked list node (%) is not live!", node);
         NOSTD_PANIC("Linked list node is not live!");
     }
 
     const T saved    = value;
-    const u32 index  = detail::acquire_list_node(list);
+    u32 index  = detail::acquire_list_node(list);
     const u32 before = list->nodes.data[node].next;
     detail::link_before(list, before, index);
     list->nodes.data[index].value = saved;
@@ -256,15 +311,41 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr u32 insert_before(Linked_List<T> *list, u32 node, const T &value) noexcept {
+constexpr void insert_after(Linked_List<T> *list, u32 node, Slice<const Identity<T>> values) noexcept {
     NOSTD_ASSERT(list != nullptr);
-    NOSTD_ASSERT(is_live_node(*list, node), "Linked list node (%) is not live!", node);
-    if (node == 0 || list->nodes.data == nullptr || node >= list->nodes.size) [[unlikely]] {
+    for (usize index = values.size; index > 0; index -= 1) {
+        insert_after(list, node, values[index - 1]);
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr u32 try_insert_after(Linked_List<T> *list, u32 node, const T &value) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (!is_live_node(*list, node)) return 0;
+    if (list->free_head == 0 && (list->nodes.size >= list->nodes.capacity || list->nodes.size > U32_MAX)) return 0;
+    return insert_after(list, node, value);
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_insert_after(Linked_List<T> *list, u32 node, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (!is_live_node(*list, node) || !detail::has_list_room(*list, values.size)) return false;
+    insert_after(list, node, values);
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr u32 insert_before(Linked_List<T> *list, u32 node, const T &value) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (!is_live_node(*list, node)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Linked list node (%) is not live!", node);
         NOSTD_PANIC("Linked list node is not live!");
     }
 
     const T saved   = value;
-    const u32 index = detail::acquire_list_node(list);
+    u32 index = detail::acquire_list_node(list);
     detail::link_before(list, node, index);
     list->nodes.data[index].value = saved;
     list->size += 1;
@@ -272,18 +353,79 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-constexpr void remove(Linked_List<T> *list, u32 node) noexcept {
+constexpr void insert_before(Linked_List<T> *list, u32 node, Slice<const Identity<T>> values) noexcept {
     NOSTD_ASSERT(list != nullptr);
-    NOSTD_ASSERT(is_live_node(*list, node), "Linked list node (%) is not live!", node);
-    if (node == 0 || list->nodes.data == nullptr || node >= list->nodes.size) [[unlikely]] {
-        NOSTD_PANIC("Linked list node is not live!");
+    for (usize index = 0; index < values.size; index += 1) {
+        insert_before(list, node, values[index]);
     }
-
-    detail::unlink_node(list, node);
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr T pop_first(Linked_List<T> *list) noexcept {
+constexpr u32 try_insert_before(Linked_List<T> *list, u32 node, const T &value) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (!is_live_node(*list, node)) return 0;
+    if (list->free_head == 0 && (list->nodes.size >= list->nodes.capacity || list->nodes.size > U32_MAX)) return 0;
+    return insert_before(list, node, value);
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_insert_before(Linked_List<T> *list, u32 node, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (!is_live_node(*list, node) || !detail::has_list_room(*list, values.size)) return false;
+    insert_before(list, node, values);
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_remove(Linked_List<T> *list, u32 node) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (!is_live_node(*list, node)) return false;
+    detail::unlink_node(list, node);
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_remove(Linked_List<T> *list, u32 node, usize count) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (count == 0) return true;
+    if (count > list->size || !is_live_node(*list, node)) return false;
+    u32 current = node;
+    for (usize index = 1; index < count; index += 1) {
+        current = list->nodes.data[current].next;
+        if (current == 0) return false;
+    }
+    for (usize index = 0; index < count; index += 1) {
+        const u32 next = list->nodes.data[node].next;
+        detail::unlink_node(list, node);
+        node = next;
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove(Linked_List<T> *list, u32 node) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (!try_remove(list, node)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Linked list node (%) is not live!", node);
+        NOSTD_PANIC("Linked list node is not live!");
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr void remove(Linked_List<T> *list, u32 node, usize count) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (!try_remove(list, node, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot remove % nodes starting at node %!", count, node);
+        NOSTD_PANIC("Linked list range is out of bounds!");
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr T pop_first(Linked_List<T> *list) noexcept {
     NOSTD_ASSERT(list != nullptr);
     if (list->size == 0) [[unlikely]] {
         NOSTD_ASSERT(false, "Linked list is empty!");
@@ -297,7 +439,7 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr auto try_pop_first(Linked_List<T> *list) noexcept -> Linked_List_Pop_Result<T> {
+constexpr auto try_pop_first(Linked_List<T> *list) noexcept -> Linked_List_Pop_Result<T> {
     NOSTD_ASSERT(list != nullptr);
     if (list->size == 0) return {};
     return {
@@ -307,7 +449,48 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr T pop_last(Linked_List<T> *list) noexcept {
+constexpr bool try_pop_first(Linked_List<T> *list, usize count) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (count > list->size) return false;
+    for (usize index = 0; index < count; index += 1) {
+        detail::unlink_node(list, list->nodes.data[0].next);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr void pop_first(Linked_List<T> *list, usize count) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (!try_pop_first(list, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from linked list!", count);
+        NOSTD_PANIC("Not enough elements in linked list!");
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_pop_first(Linked_List<T> *list, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    NOSTD_ASSERT(output.data != nullptr || output.size == 0);
+
+    if (output.size > list->size) return false;
+    for (usize index = 0; index < output.size; index += 1) {
+        output.data[index] = pop_first(list);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr void pop_first(Linked_List<T> *list, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (!try_pop_first(list, output)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from linked list!", output.size);
+        NOSTD_PANIC("Not enough elements in linked list!");
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr T pop_last(Linked_List<T> *list) noexcept {
     NOSTD_ASSERT(list != nullptr);
     if (list->size == 0) [[unlikely]] {
         NOSTD_ASSERT(false, "Linked list is empty!");
@@ -321,13 +504,54 @@ template <Is_Trivial_Value T>
 }
 
 template <Is_Trivial_Value T>
-[[nodiscard]] constexpr auto try_pop_last(Linked_List<T> *list) noexcept -> Linked_List_Pop_Result<T> {
+constexpr auto try_pop_last(Linked_List<T> *list) noexcept -> Linked_List_Pop_Result<T> {
     NOSTD_ASSERT(list != nullptr);
     if (list->size == 0) return {};
     return {
         .value = pop_last(list),
         .popped = true
     };
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_pop_last(Linked_List<T> *list, usize count) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+
+    if (count > list->size) return false;
+    for (usize index = 0; index < count; index += 1) {
+        detail::unlink_node(list, list->nodes.data[0].previous);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr void pop_last(Linked_List<T> *list, usize count) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (!try_pop_last(list, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from linked list!", count);
+        NOSTD_PANIC("Not enough elements in linked list!");
+    }
+}
+
+template <Is_Trivial_Value T>
+constexpr bool try_pop_last(Linked_List<T> *list, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    NOSTD_ASSERT(output.data != nullptr || output.size == 0);
+
+    if (output.size > list->size) return false;
+    for (usize index = 0; index < output.size; index += 1) {
+        output.data[index] = pop_last(list);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T>
+constexpr void pop_last(Linked_List<T> *list, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(list != nullptr);
+    if (!try_pop_last(list, output)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from linked list!", output.size);
+        NOSTD_PANIC("Not enough elements in linked list!");
+    }
 }
 
 template <Is_Trivial_Value T>
@@ -508,15 +732,9 @@ template <Is_Trivial_Value T>
 [[nodiscard]] constexpr bool is_live_node(const Linked_List<T> &list, u32 node) noexcept {
     if (node == 0 || list.nodes.data == nullptr || node >= list.nodes.size) return false;
 
-    u32 current = list.nodes.data[0].next;
-    usize steps = 0;
-    while (current != 0) {
-        if (current == node) return true;
-        current = list.nodes.data[current].next;
-        steps += 1;
-        if (steps > list.size) return false;
-    }
-    return false;
+    // A freed node has previous == 0 and is never the sentinel's next node.
+    const u32 previous = list.nodes.data[node].previous;
+    return previous < list.nodes.size && list.nodes.data[previous].next == node;
 }
 
 template <Is_Trivial_Value T, typename U>

@@ -32,7 +32,7 @@ void produce(void *data) noexcept {
         const u32 items[] = {i, i + 1, i + 2, i + 3};
         usize sent = 0;
         while (sent < 4) {
-            sent += push_bulk(&test->queue, {items + sent, 4 - sent});
+            sent += push(&test->queue, {items + sent, 4 - sent});
             if (sent < 4) yield_thread();
         }
     }
@@ -44,7 +44,7 @@ void consume(void *data) noexcept {
     while (atomic_load(&test->consumed) < TOTAL) {
         if (get_size(test->queue) > (N == 0 ? TOTAL : N)) nostd::abort();
         u32 items[7]      = {};
-        const usize count = pop_bulk(&test->queue, items);
+        const usize count = pop(&test->queue, items);
         if (!count) {
             yield_thread();
             continue;

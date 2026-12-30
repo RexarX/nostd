@@ -18,6 +18,28 @@ using namespace nostd;
 
 namespace {
 
+constexpr bool check_fixed_queue() noexcept {
+    Queue<int, 3> values;
+    if (is_full(values) || !try_push(&values, 1)) return false;
+    push(&values, 2);
+    push(&values, 3);
+    if (!is_full(values) || try_push(&values, 4)) return false;
+    if (pop(&values) != 1 || is_full(values) || !try_push(&values, 4)) return false;
+
+    Queue<int, 4> expected;
+    push(&expected, 2);
+    push(&expected, 3);
+    push(&expected, 4);
+    if (values != expected || hash(values) != hash(expected)) return false;
+    if (values[2] != 4 || !is_sorted(values) || min(values) != 2) return false;
+    const Slice<int> view = values;
+    if (values.head != 0 || view.size != 3 || view[0] != 2 || view[2] != 4) return false;
+    clear(&values);
+    return is_empty(values) && !try_pop(&values).popped;
+}
+
+static_assert(check_fixed_queue());
+
 constexpr int comptime_queue() noexcept {
     Queue<int> values;
     for (int item = 1; item <= 8; item += 1) {
@@ -85,7 +107,35 @@ constexpr int comptime_queue() noexcept {
 
 } // namespace
 
+static constexpr bool queue_batches() noexcept {
+    Queue<int, 4> queue;
+    constexpr int input[] = {1, 2, 3};
+    int output[4] = {};
+    push(&queue, input);
+    pop(&queue, {output, 2});
+    if (output[0] != 1 || output[1] != 2 || !try_push(&queue, input) || try_push(&queue, input)) return false;
+    if (!try_pop(&queue, output) || output[0] != 3 || output[1] != 1 || output[3] != 3) return false;
+    if (try_pop(&queue, output) || output[0] != 3) return false;
+    push(&queue, input);
+    pop(&queue, 2);
+    push(&queue, input);
+    if (try_pop(&queue, 5) || !try_pop(&queue, 3) || queue[0] != 3) return false;
+    pop(&queue, 1);
+    if (queue.head != 0 || !is_empty(queue)) return false;
+    Queue<int> dynamic;
+    init(&dynamic, 3);
+    push(&dynamic, input);
+    push(&dynamic, {dynamic.data, 3});
+    if (dynamic.size != 6 || dynamic[3] != 1 || dynamic[5] != 3) return false;
+    destroy(&dynamic);
+    return true;
+}
+
+static_assert(queue_batches());
+
 void test_queue() {
+    CHECK(queue_batches());
+    CHECK(check_fixed_queue());
     CHECK(comptime_queue() == 1);
     Queue<int> values;
     CHECK(is_empty(values));
@@ -168,16 +218,23 @@ void test_queue() {
     destroy(&plain);
 
     Queue<u8> bytes;
+    Queue<u8, 8> fixed_bytes;
     for (u8 item = 1; item <= 8; item += 1) {
         push(&bytes, item);
+        push(&fixed_bytes, item);
     }
     CHECK(pop(&bytes) == 1);
     CHECK(pop(&bytes) == 2);
+    CHECK(pop(&fixed_bytes) == 1);
+    CHECK(pop(&fixed_bytes) == 2);
     push(&bytes, u8{9});
     push(&bytes, u8{10});
+    push(&fixed_bytes, u8{9});
+    push(&fixed_bytes, u8{10});
     constexpr u8 byte_order[] = {3, 4, 5, 6, 7, 8, 9, 10};
     CHECK(hash(bytes) == hash_range(byte_order, 8));
     CHECK(to_string_view(format<64>("%", bytes)) == "[3, 4, 5, 6, 7, 8, 9, 10]");
+    CHECK(fixed_bytes == bytes && hash(fixed_bytes) == hash(bytes));
     destroy(&bytes);
 
     clear(&values);
@@ -208,9 +265,17 @@ void test_queue() {
     init(&fixed, fixed_options);
     Queue<int> tight;
     init_with_allocator(&tight, to_allocator(&fixed));
+    CHECK(!try_push(&tight, 1));
     CHECK(try_reserve(&tight, 2));
     CHECK(tight.capacity == 2);
     int *kept = tight.data;
+    CHECK(try_push(&tight, 1));
+    CHECK(try_push(&tight, 2));
+    CHECK(!try_push(&tight, 3));
+    CHECK(pop(&tight) == 1);
+    CHECK(try_push(&tight, 3));
+    CHECK(pop(&tight) == 2);
+    CHECK(pop(&tight) == 3);
     CHECK(!try_reserve(&tight, 64));
     CHECK(tight.data == kept);
     CHECK(tight.capacity == 2);

@@ -18,6 +18,23 @@ using namespace nostd;
 
 namespace {
 
+constexpr bool check_fixed_dequeue() noexcept {
+    Dequeue<int, 3> values;
+    if (is_full(values) || !try_push(&values, 2)) return false;
+    if (!try_push_first(&values, 1) || !try_push_last(&values, 3)) return false;
+    if (!is_full(values) || try_push_first(&values, 0) || try_push_last(&values, 4)) return false;
+    if (pop_last(&values) != 3 || is_full(values) || pop_first(&values) != 1) return false;
+    push_first(&values, 1);
+    push_last(&values, 3);
+    if (values[1] != 2 || max(values) != 3 || !contains(values, 1)) return false;
+    const Slice<int> view = values;
+    if (values.head != 0 || view.size != 3 || view[0] != 1 || view[2] != 3) return false;
+    clear(&values);
+    return is_empty(values) && !try_pop_first(&values).popped;
+}
+
+static_assert(check_fixed_dequeue());
+
 constexpr int comptime_dequeue() noexcept {
     Dequeue<int> values;
     for (int item = 1; item <= 8; item += 1) {
@@ -84,7 +101,43 @@ constexpr int comptime_dequeue() noexcept {
 
 } // namespace
 
+static constexpr bool dequeue_batches() noexcept {
+    Dequeue<int, 5> ring;
+    constexpr int front[] = {1, 2};
+    constexpr int back[]  = {3, 4, 5};
+    int output[3] = {};
+    push_last(&ring, back);
+    if (!try_push_first(&ring, front) || try_push_last(&ring, front)) return false;
+    pop_first(&ring, output);
+    if (output[0] != 1 || output[1] != 2 || output[2] != 3) return false;
+    if (try_pop_last(&ring, output) || ring.size != 2) return false;
+    push_first(&ring, front);
+    pop_last(&ring, output);
+    if (output[0] != 5 || output[1] != 4 || output[2] != 2) return false;
+    if (!try_push(&ring, back) || !try_pop_first(&ring, output)) return false;
+    if (output[0] != 1 || output[1] != 3 || output[2] != 4) return false;
+
+    Dequeue<int> wrapped;
+    init(&wrapped, 3);
+    push_last(&wrapped, back);
+    if (pop_first(&wrapped) != 3) return false;
+    push_last(&wrapped, 6);
+    push_first(&wrapped, {wrapped.data, 3});
+    if (wrapped[0] != 6 || wrapped[1] != 4 || wrapped[2] != 5 || wrapped[3] != 4 || wrapped[5] != 6) return false;
+    if (try_pop_first(&wrapped, 7) || !try_pop_last(&wrapped, 2)) return false;
+    pop_first(&wrapped, 2);
+    if (wrapped.size != 2 || wrapped[0] != 5 || wrapped[1] != 4) return false;
+    pop_last(&wrapped, 2);
+    if (wrapped.head != 0 || !is_empty(wrapped)) return false;
+    destroy(&wrapped);
+    return true;
+}
+
+static_assert(dequeue_batches());
+
 void test_dequeue() {
+    CHECK(dequeue_batches());
+    CHECK(check_fixed_dequeue());
     CHECK(comptime_dequeue() == 1);
     Dequeue<int> values;
     CHECK(is_empty(values));
@@ -210,8 +263,17 @@ void test_dequeue() {
     init(&fixed, fixed_options);
     Dequeue<int> tight;
     init_with_allocator(&tight, to_allocator(&fixed));
+    CHECK(!try_push(&tight, 1));
     CHECK(try_reserve(&tight, 2));
     int *kept = tight.data;
+    CHECK(try_push(&tight, 2));
+    CHECK(try_push_first(&tight, 1));
+    CHECK(!try_push_first(&tight, 0));
+    CHECK(!try_push_last(&tight, 3));
+    CHECK(pop_first(&tight) == 1);
+    CHECK(try_push_last(&tight, 3));
+    CHECK(pop_last(&tight) == 3);
+    CHECK(pop_first(&tight) == 2);
     CHECK(!try_reserve(&tight, 64));
     CHECK(tight.data == kept);
     CHECK(tight.capacity == 2);

@@ -99,7 +99,32 @@ constexpr int comptime_linked_list() noexcept {
 
 } // namespace
 
+static constexpr bool linked_list_batches() noexcept {
+    Linked_List<int> list;
+    constexpr int input[] = {1, 2};
+    int output[2] = {};
+    if (try_append(&list, input)) return false;
+    reserve(&list, 6);
+    const u32 middle = append(&list, 3);
+    if (!try_prepend(&list, input) || !try_insert_after(&list, middle, input)) return false;
+    if (try_insert_before(&list, middle, input) || list.size != 5) return false;
+    if (try_remove(&list, get_last(list), 2) || !try_remove(&list, middle, 3)) return false;
+    if (!try_append(&list, input) || !try_pop_first(&list, output) || output[0] != 1 || output[1] != 2) return false;
+    insert_before(&list, get_first(list), input);
+    pop_last(&list, output);
+    if (output[0] != 2 || output[1] != 1 || list.size != 2) return false;
+    append(&list, input);
+    if (try_pop_last(&list, 5) || !try_pop_first(&list, 2)) return false;
+    pop_last(&list, 1);
+    if (list.size != 1 || pop_first(&list) != 1 || !try_append(&list, input)) return false;
+    destroy(&list);
+    return true;
+}
+
+static_assert(linked_list_batches());
+
 void test_linked_list() {
+    CHECK(linked_list_batches());
     CHECK(comptime_linked_list() == 1);
     Linked_List<int> values;
     CHECK(is_empty(values));
@@ -197,12 +222,25 @@ void test_linked_list() {
     destroy(&values);
     CHECK(values.nodes.data == nullptr);
 
+    Linked_List<int> limited;
+    reserve(&limited, 3);
+    const u32 middle     = append(&limited, 2);
+    const u32 left_node  = try_insert_before(&limited, middle, 1);
+    const u32 right_node = try_insert_after(&limited, middle, 3);
+    CHECK(left_node != 0 && left_node == get_first(limited) && right_node != 0 && right_node == get_last(limited));
+    CHECK(!try_insert_before(&limited, left_node, 0) && !try_insert_after(&limited, right_node, 4));
+    CHECK(try_remove(&limited, middle) && !try_remove(&limited, middle));
+    CHECK(!try_insert_before(&limited, middle, 0) && !try_insert_after(&limited, 0, 4));
+    CHECK(try_insert_after(&limited, left_node, 2) == middle && is_sorted(limited));
+    destroy(&limited);
+
     Linked_List<int> fitted;
-    reserve(&fitted, 32);
+    CHECK(!try_reserve(&fitted, USIZE_MAX));
+    CHECK(try_reserve(&fitted, 32));
     const u32 kept = append(&fitted, 1);
     const u32 next = append(&fitted, 2);
     CHECK(fitted.nodes.capacity > fitted.nodes.size);
-    shrink_to_fit(&fitted);
+    CHECK(try_shrink_to_fit(&fitted));
     CHECK(fitted.nodes.capacity == fitted.nodes.size);
     CHECK(*get_value(&fitted, kept) == 1);
     CHECK(*get_value(&fitted, next) == 2);

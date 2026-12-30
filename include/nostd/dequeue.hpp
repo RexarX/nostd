@@ -2,15 +2,13 @@
 
 #include <nostd/algorithm.hpp>
 #include <nostd/assert.hpp>
-#include <nostd/checked.hpp>
-#include <nostd/hash.hpp>
 #include <nostd/meta.hpp>
 #include <nostd/panic.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/types.hpp>
 #include <nostd/mem/allocator.hpp>
-#include <nostd/mem/common.hpp>
 #include <nostd/detail/format_string.hpp>
+#include <nostd/detail/ring.hpp>
 #include <nostd/detail/slice_type.hpp>
 
 namespace nostd {
@@ -22,8 +20,22 @@ inline constexpr usize DEQUEUE_MIN_CAPACITY = 8;
 // operator[] runs from `head` toward the back, wrapping at `capacity`.
 // to_slice, the slice conversion, and sort rotate that sequence into [0, size).
 // The conversion is mutable: a wrapped ring is not one const slice.
-template <Is_Trivial_Value T>
+// N > 0 stores N elements inline. N == 0 grows through the allocator.
+template <Is_Trivial_Value T, usize N = 0>
 struct Dequeue {
+    static constexpr usize capacity = N;
+
+    T data[N]  = {};
+    usize size = 0;
+    usize head = 0;
+
+    [[nodiscard]] constexpr T &operator[](usize index) noexcept;
+    [[nodiscard]] constexpr const T &operator[](usize index) const noexcept;
+    [[nodiscard]] constexpr operator Slice<T>() noexcept;
+};
+
+template <Is_Trivial_Value T>
+struct Dequeue<T, 0> {
     T *data        = nullptr;
     usize size     = 0;
     usize capacity = 0;
@@ -43,34 +55,12 @@ struct Dequeue_Pop_Result {
 
 namespace detail {
 
-template <typename T>
-[[nodiscard]] constexpr usize dequeue_slot(const Dequeue<T> &dequeue, usize index) noexcept {
-    const usize room = dequeue.capacity - dequeue.head;
-    if (index < room) return dequeue.head + index;
-    return index - room;
-}
-
-template <typename T>
-[[nodiscard]] constexpr const T &dequeue_at(const Dequeue<T> &dequeue, usize index) noexcept {
-    return dequeue.data[dequeue_slot(dequeue, index)];
-}
-
-template <Is_Trivial_Value T>
-constexpr void remember_dequeue_allocator(Dequeue<T> *dequeue) noexcept {
-    if (is_valid(dequeue->allocator)) [[likely]] {
-        return;
-    }
-    if consteval {
-        return;
-    }
-    dequeue->allocator = get_allocator();
-    NOSTD_ASSERT(is_valid(dequeue->allocator));
-}
-
 // `head` is 0 and the elements occupy [0, size) afterwards. A wrapped buffer
 // whose pieces both outgrow the new slack is copied in order by the caller.
 template <Is_Trivial_Value T>
 constexpr void normalize_dequeue(Dequeue<T> *dequeue, T *memory, usize old_capacity) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    NOSTD_ASSERT(memory != nullptr);
     if (dequeue->size == 0 || dequeue->head == 0) {
         dequeue->head = 0;
         return;
@@ -112,87 +102,48 @@ constexpr void normalize_dequeue(Dequeue<T> *dequeue, T *memory, usize old_capac
     dequeue->head = 0;
 }
 
-// The sequence occupies [0, size) afterwards. Size 0 only clears `head`.
-template <Is_Trivial_Value T>
-constexpr void move_dequeue_to_front(Dequeue<T> *dequeue) noexcept {
-    if (dequeue->head == 0 || dequeue->size == 0) {
-        dequeue->head = 0;
-        return;
-    }
-
-    NOSTD_ASSERT(dequeue->data != nullptr);
-    NOSTD_ASSERT(dequeue->head < dequeue->capacity);
-    if (dequeue->size <= dequeue->capacity - dequeue->head) {
-        move(dequeue->data, dequeue->data + dequeue->head, dequeue->size);
-    } else {
-        reverse(dequeue->data, dequeue->head);
-        reverse(dequeue->data + dequeue->head, dequeue->capacity - dequeue->head);
-        reverse(dequeue->data, dequeue->capacity);
-    }
-    dequeue->head = 0;
-}
-
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr u64 hash_dequeue(const Dequeue<T> &dequeue) noexcept {
-    if (dequeue.size == 0 || dequeue.size <= dequeue.capacity - dequeue.head) {
-        const T *data = dequeue.size == 0 ? nullptr : dequeue.data + dequeue.head;
-        return hash_range(data, dequeue.size);
-    }
-
-    const usize tail   = dequeue.capacity - dequeue.head;
-    const usize newest = dequeue.size - tail;
-    if constexpr (Is_Character<T> || (sizeof(T) == 1 && (Is_Integer<T> || Is_Bool<T>))) {
-        u64 result = FNV_64_OFFSET_BIAS;
-        result     = hash_units<Byte_Hash_Kind::FNV1A_64>(Slice{dequeue.data + dequeue.head, tail}, result);
-        result     = hash_units<Byte_Hash_Kind::FNV1A_64>(Slice{dequeue.data, newest}, result);
-        return result;
-    } else {
-        u64 result = knuth_hash(static_cast<u64>(dequeue.size));
-        for (usize index = 0; index < tail; index += 1) {
-            result = combine_hashes(result, hash(dequeue.data[dequeue.head + index]));
-        }
-        for (usize index = 0; index < newest; index += 1) {
-            result = combine_hashes(result, hash(dequeue.data[index]));
-        }
-        return result;
-    }
-}
-
 } // namespace detail
+
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr T &Dequeue<T, N>::operator[](usize index) noexcept {
+    return data[detail::get_checked_ring_slot(*this, index)];
+}
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr T &Dequeue<T>::operator[](usize index) noexcept {
     NOSTD_ASSERT(data != nullptr);
-    if (index >= size) [[unlikely]] {
-        NOSTD_ASSERT(false, "Dequeue index (%) is out of bounds (size: %)!", index, size);
-        NOSTD_PANIC("Dequeue index is out of bounds!");
-    }
-    return data[detail::dequeue_slot(*this, index)];
+    return data[detail::get_checked_ring_slot(*this, index)];
+}
+
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr const T &Dequeue<T, N>::operator[](usize index) const noexcept {
+    return data[detail::get_checked_ring_slot(*this, index)];
 }
 
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr const T &Dequeue<T>::operator[](usize index) const noexcept {
     NOSTD_ASSERT(data != nullptr);
-    if (index >= size) [[unlikely]] {
-        NOSTD_ASSERT(false, "Dequeue index (%) is out of bounds (size: %)!", index, size);
-        NOSTD_PANIC("Dequeue index is out of bounds!");
-    }
-    return data[detail::dequeue_slot(*this, index)];
+    return data[detail::get_checked_ring_slot(*this, index)];
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr T *try_get(Dequeue<T> *dequeue, usize index) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr T *try_get(Dequeue<T, N> *dequeue, usize index) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
     if (index >= dequeue->size) return nullptr;
-    NOSTD_ASSERT(dequeue->data != nullptr);
-    return dequeue->data + detail::dequeue_slot(*dequeue, index);
+    if constexpr (N == 0) {
+        NOSTD_ASSERT(dequeue->data != nullptr);
+    }
+
+    return dequeue->data + detail::get_ring_slot(*dequeue, index);
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr const T *try_get(const Dequeue<T> &dequeue, usize index) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr const T *try_get(const Dequeue<T, N> &dequeue, usize index) noexcept {
     if (index >= dequeue.size) return nullptr;
-    NOSTD_ASSERT(dequeue.data != nullptr);
-    return dequeue.data + detail::dequeue_slot(dequeue, index);
+    if constexpr (N == 0) {
+        NOSTD_ASSERT(dequeue.data != nullptr);
+    }
+    return dequeue.data + detail::get_ring_slot(dequeue, index);
 }
 
 template <Is_Trivial_Value T>
@@ -229,30 +180,18 @@ constexpr void init_with_allocator(Dequeue<T> *dequeue, Allocator allocator = ge
 // At compile time the stored allocator is ignored and storage comes from new/delete.
 template <Is_Trivial_Value T>
 constexpr void destroy(Dequeue<T> *dequeue) noexcept {
-    NOSTD_ASSERT(dequeue != nullptr);
-
-    if (dequeue->data != nullptr) {
-        if !consteval {
-            NOSTD_ASSERT(is_valid(dequeue->allocator));
-        }
-        any_free_array(dequeue->allocator, dequeue->data);
-    }
-    dequeue->data      = nullptr;
-    dequeue->size      = 0;
-    dequeue->capacity  = 0;
-    dequeue->head      = 0;
-    dequeue->allocator = {};
+    detail::destroy_ring(dequeue);
 }
 
-template <Is_Trivial_Value T>
-constexpr void clear(Dequeue<T> *dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr void clear(Dequeue<T, N> *dequeue) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
     dequeue->size = 0;
     dequeue->head = 0;
 }
 
-template <Is_Trivial_Value T>
-constexpr void fill(Dequeue<T> *dequeue, const T &value) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr void fill(Dequeue<T, N> *dequeue, const T &value) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
     for (usize index = 0; index < dequeue->size; index += 1) {
         (*dequeue)[index] = value;
@@ -267,7 +206,7 @@ template <Is_Trivial_Value T>
     if (dequeue->size == 0) dequeue->head = 0;
     if (capacity <= dequeue->capacity) return true;
 
-    detail::remember_dequeue_allocator(dequeue);
+    detail::remember_ring_allocator(dequeue);
     const usize old_capacity = dequeue->capacity;
     const usize old_head     = dequeue->head;
     const bool wrapped       = old_head != 0 && dequeue->size > old_capacity - old_head;
@@ -283,7 +222,7 @@ template <Is_Trivial_Value T>
                 return false;
             }
             for (usize index = 0; index < dequeue->size; index += 1) {
-                fresh[index] = detail::dequeue_at(*dequeue, index);
+                fresh[index] = detail::ring_at(*dequeue, index);
             }
             any_free_array(dequeue->allocator, dequeue->data);
             dequeue->data     = fresh;
@@ -306,6 +245,7 @@ template <Is_Trivial_Value T>
 
 template <Is_Trivial_Value T>
 constexpr void reserve(Dequeue<T> *dequeue, usize capacity) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
     if (try_reserve(dequeue, capacity)) [[likely]] {
         return;
     }
@@ -318,122 +258,113 @@ constexpr void reserve(Dequeue<T> *dequeue, usize capacity) noexcept {
 template <Is_Trivial_Value T>
 [[nodiscard]] constexpr bool try_shrink_to_fit(Dequeue<T> *dequeue) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
-    NOSTD_ASSERT(dequeue->size <= dequeue->capacity);
-    if (dequeue->size == 0) dequeue->head = 0;
-    if (dequeue->capacity == dequeue->size) return true;
-
-    detail::remember_dequeue_allocator(dequeue);
-    if (dequeue->size == 0) {
-        any_free_array(dequeue->allocator, dequeue->data);
-        dequeue->data     = nullptr;
-        dequeue->capacity = 0;
-        return true;
-    }
-
-    detail::move_dequeue_to_front(dequeue);
-    T *memory = any_resize_array(dequeue->allocator, dequeue->data, dequeue->capacity, dequeue->size);
-    if (memory == nullptr) [[unlikely]] {
-        return false;
-    }
-
-    dequeue->data     = memory;
-    dequeue->capacity = dequeue->size;
-    return true;
+    return detail::try_shrink_to_fit_ring(dequeue);
 }
 
 template <Is_Trivial_Value T>
 constexpr void shrink_to_fit(Dequeue<T> *dequeue) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
     if (try_shrink_to_fit(dequeue)) [[likely]] {
         return;
     }
     NOSTD_PANIC("Dequeue allocation failed!");
 }
 
-template <Is_Trivial_Value T>
-constexpr void push_last(Dequeue<T> *dequeue, const T &value) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_push_last(Dequeue<T, N> *dequeue, const T &value) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
-
-    const T saved = value;
-    if (dequeue->size == dequeue->capacity) {
-        usize required = 0;
-        if (!try_add(&required, dequeue->size, usize{1})) [[unlikely]] {
-            NOSTD_ASSERT(false, "Dequeue size overflow: size (%) + 1!", dequeue->size);
-            NOSTD_PANIC("Dequeue size overflow!");
-        }
-        reserve(dequeue, grow_capacity(dequeue->capacity, required, DEQUEUE_MIN_CAPACITY));
-    }
-
-    const usize slot = detail::dequeue_slot(*dequeue, dequeue->size);
-    dequeue->data[slot] = saved;
-    dequeue->size += 1;
+    return detail::try_push_ring<false>(dequeue, value);
 }
 
-template <Is_Trivial_Value T>
-constexpr void push_first(Dequeue<T> *dequeue, const T &value) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_push_last(Dequeue<T, N> *dequeue, Slice<const Identity<T>> values) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
-
-    const T saved = value;
-    if (dequeue->size == dequeue->capacity) {
-        usize required = 0;
-        if (!try_add(&required, dequeue->size, usize{1})) [[unlikely]] {
-            NOSTD_ASSERT(false, "Dequeue size overflow: size (%) + 1!", dequeue->size);
-            NOSTD_PANIC("Dequeue size overflow!");
-        }
-        reserve(dequeue, grow_capacity(dequeue->capacity, required, DEQUEUE_MIN_CAPACITY));
-    }
-
-    if (dequeue->head == 0) dequeue->head = dequeue->capacity - 1;
-    else dequeue->head -= 1;
-    dequeue->data[dequeue->head] = saved;
-    dequeue->size += 1;
+    return detail::try_push_ring_slice<false>(dequeue, values);
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr T pop_first(Dequeue<T> *dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_push_first(Dequeue<T, N> *dequeue, const T &value) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    return detail::try_push_ring<true>(dequeue, value);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_push_first(Dequeue<T, N> *dequeue, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    return detail::try_push_ring_slice<true>(dequeue, values);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_push(Dequeue<T, N> *dequeue, const T &value) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    return try_push_last(dequeue, value);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_push(Dequeue<T, N> *dequeue, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    return try_push_last(dequeue, values);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void push_last(Dequeue<T, N> *dequeue, const T &value) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    detail::push_ring<false, N>(dequeue, value, DEQUEUE_MIN_CAPACITY);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void push_last(Dequeue<T, N> *dequeue, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    detail::push_ring_slice<false, N>(dequeue, values, DEQUEUE_MIN_CAPACITY);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void push_first(Dequeue<T, N> *dequeue, const T &value) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    detail::push_ring<true, N>(dequeue, value, DEQUEUE_MIN_CAPACITY);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void push_first(Dequeue<T, N> *dequeue, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    detail::push_ring_slice<true, N>(dequeue, values, DEQUEUE_MIN_CAPACITY);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void push(Dequeue<T, N> *dequeue, const T &value) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    push_last(dequeue, value);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void push(Dequeue<T, N> *dequeue, Slice<const Identity<T>> values) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    push_last(dequeue, values);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr T pop_first(Dequeue<T, N> *dequeue) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    return detail::pop_ring_first(dequeue);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr T pop_last(Dequeue<T, N> *dequeue) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
     if (dequeue->size == 0) [[unlikely]] {
         NOSTD_ASSERT(false, "Dequeue is empty!");
         NOSTD_PANIC("Dequeue is empty!");
     }
 
-    const T value = dequeue->data[dequeue->head];
-    dequeue->size -= 1;
-    if (dequeue->size == 0) {
-        dequeue->head = 0;
-    } else {
-        dequeue->head += 1;
-        if (dequeue->head == dequeue->capacity) dequeue->head = 0;
-    }
-    return value;
-}
-
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr auto try_pop_first(Dequeue<T> *dequeue) noexcept -> Dequeue_Pop_Result<T> {
-    NOSTD_ASSERT(dequeue != nullptr);
-    if (dequeue->size == 0) return {};
-    return {
-        .value = pop_first(dequeue),
-        .popped = true
-    };
-}
-
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr T pop_last(Dequeue<T> *dequeue) noexcept {
-    NOSTD_ASSERT(dequeue != nullptr);
-    if (dequeue->size == 0) [[unlikely]] {
-        NOSTD_ASSERT(false, "Dequeue is empty!");
-        NOSTD_PANIC("Dequeue is empty!");
-    }
-
-    const usize slot = detail::dequeue_slot(*dequeue, dequeue->size - 1);
+    const usize slot = detail::get_ring_slot(*dequeue, dequeue->size - 1);
     const T value    = dequeue->data[slot];
     dequeue->size -= 1;
     if (dequeue->size == 0) dequeue->head = 0;
     return value;
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr auto try_pop_last(Dequeue<T> *dequeue) noexcept -> Dequeue_Pop_Result<T> {
+template <Is_Trivial_Value T, usize N>
+constexpr auto try_pop_last(Dequeue<T, N> *dequeue) noexcept -> Dequeue_Pop_Result<T> {
     NOSTD_ASSERT(dequeue != nullptr);
     if (dequeue->size == 0) return {};
     return {
@@ -442,109 +373,206 @@ template <Is_Trivial_Value T>
     };
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr const T &min(const Dequeue<T> &dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_pop_last(Dequeue<T, N> *dequeue, usize count) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    return detail::try_pop_ring<false>(dequeue, count);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_pop_last(Dequeue<T, N> *dequeue, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    NOSTD_ASSERT(output.data != nullptr || output.size == 0);
+
+    if (output.size > dequeue->size) return false;
+    for (usize index = 0; index < output.size; index += 1) {
+        output.data[index] = pop_last(dequeue);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr auto try_pop_first(Dequeue<T, N> *dequeue) noexcept -> Dequeue_Pop_Result<T> {
+    NOSTD_ASSERT(dequeue != nullptr);
+    if (dequeue->size == 0) return {};
+    return {
+        .value = pop_first(dequeue),
+        .popped = true
+    };
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_pop_first(Dequeue<T, N> *dequeue, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    NOSTD_ASSERT(output.data != nullptr || output.size == 0);
+
+    if (output.size > dequeue->size) return false;
+    for (usize index = 0; index < output.size; index += 1) {
+        output.data[index] = pop_first(dequeue);
+    }
+    return true;
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr bool try_pop_first(Dequeue<T, N> *dequeue, usize count) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    return detail::try_pop_ring<true>(dequeue, count);
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void pop_first(Dequeue<T, N> *dequeue, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    if (!try_pop_first(dequeue, output)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from dequeue!", output.size);
+        NOSTD_PANIC("Not enough elements in dequeue!");
+    }
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void pop_first(Dequeue<T, N> *dequeue, usize count) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    if (!try_pop_first(dequeue, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from dequeue!", count);
+        NOSTD_PANIC("Not enough elements in dequeue!");
+    }
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void pop_last(Dequeue<T, N> *dequeue, Slice<Identity<T>> output) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    if (!try_pop_last(dequeue, output)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from dequeue!", output.size);
+        NOSTD_PANIC("Not enough elements in dequeue!");
+    }
+}
+
+template <Is_Trivial_Value T, usize N>
+constexpr void pop_last(Dequeue<T, N> *dequeue, usize count) noexcept {
+    NOSTD_ASSERT(dequeue != nullptr);
+    if (!try_pop_last(dequeue, count)) [[unlikely]] {
+        NOSTD_ASSERT(false, "Cannot pop % elements from dequeue!", count);
+        NOSTD_PANIC("Not enough elements in dequeue!");
+    }
+}
+
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr const T &min(const Dequeue<T, N> &dequeue) noexcept {
     static_assert(Is_Less_Comparable<T>, "min() expects the element type to support <!");
-    if (dequeue.data == nullptr || dequeue.size == 0) [[unlikely]] {
-        NOSTD_ASSERT(dequeue.data != nullptr && dequeue.size > 0, "min() expects a non-empty range (size: %)!", dequeue.size);
+    const T *data = dequeue.data;
+    if (data == nullptr || dequeue.size == 0) [[unlikely]] {
+        NOSTD_ASSERT(data != nullptr && dequeue.size > 0, "min() expects a non-empty range (size: %)!", dequeue.size);
         NOSTD_PANIC("min() expects a non-empty range!");
     }
 
     usize best = 0;
     for (usize index = 1; index < dequeue.size; index += 1) {
-        if (detail::dequeue_at(dequeue, index) < detail::dequeue_at(dequeue, best)) best = index;
+        if (detail::ring_at(dequeue, index) < detail::ring_at(dequeue, best)) best = index;
     }
-    return detail::dequeue_at(dequeue, best);
+    return detail::ring_at(dequeue, best);
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr const T &max(const Dequeue<T> &dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr const T &max(const Dequeue<T, N> &dequeue) noexcept {
     static_assert(Is_Less_Comparable<T>, "max() expects the element type to support <!");
-    if (dequeue.data == nullptr || dequeue.size == 0) [[unlikely]] {
-        NOSTD_ASSERT(dequeue.data != nullptr && dequeue.size > 0, "max() expects a non-empty range (size: %)!", dequeue.size);
+    const T *data = dequeue.data;
+    if (data == nullptr || dequeue.size == 0) [[unlikely]] {
+        NOSTD_ASSERT(data != nullptr && dequeue.size > 0, "max() expects a non-empty range (size: %)!", dequeue.size);
         NOSTD_PANIC("max() expects a non-empty range!");
     }
 
     usize best = 0;
     for (usize index = 1; index < dequeue.size; index += 1) {
-        if (detail::dequeue_at(dequeue, best) < detail::dequeue_at(dequeue, index)) best = index;
+        if (detail::ring_at(dequeue, best) < detail::ring_at(dequeue, index)) best = index;
     }
-    return detail::dequeue_at(dequeue, best);
+    return detail::ring_at(dequeue, best);
 }
 
-template <Is_Trivial_Value T, typename U>
-[[nodiscard]] constexpr usize count(const Dequeue<T> &dequeue, const U &value) noexcept {
+template <Is_Trivial_Value T, usize N, typename U>
+[[nodiscard]] constexpr usize count(const Dequeue<T, N> &dequeue, const U &value) noexcept {
     static_assert(Is_Equal_Comparable<T, U>, "count() expects the element type to support ==!");
-    NOSTD_ASSERT(dequeue.data != nullptr || dequeue.size == 0);
+    if constexpr (N == 0) {
+        NOSTD_ASSERT(dequeue.data != nullptr || dequeue.size == 0);
+    }
 
     usize found = 0;
     for (usize index = 0; index < dequeue.size; index += 1) {
-        if (Default_Equal{}(detail::dequeue_at(dequeue, index), value)) found += 1;
+        if (Default_Equal{}(detail::ring_at(dequeue, index), value)) found += 1;
     }
     return found;
 }
 
-template <Is_Trivial_Value T, typename U>
-[[nodiscard]] constexpr bool operator==(const Dequeue<T> &left, const Dequeue<U> &right) noexcept {
+template <Is_Trivial_Value T, usize N, Is_Trivial_Value U, usize M>
+[[nodiscard]] constexpr bool operator==(const Dequeue<T, N> &left, const Dequeue<U, M> &right) noexcept {
     static_assert(Is_Equal_Comparable<T, U>, "operator==() expects the element types to support ==!");
 
     if (left.size != right.size) return false;
     for (usize index = 0; index < left.size; index += 1) {
-        if (!Default_Equal{}(detail::dequeue_at(left, index), detail::dequeue_at(right, index))) return false;
+        if (!Default_Equal{}(detail::ring_at(left, index), detail::ring_at(right, index))) return false;
     }
     return true;
 }
 
-template <Is_Trivial_Value T, typename U>
-[[nodiscard]] constexpr bool operator!=(const Dequeue<T> &left, const Dequeue<U> &right) noexcept {
+template <Is_Trivial_Value T, usize N, Is_Trivial_Value U, usize M>
+[[nodiscard]] constexpr bool operator!=(const Dequeue<T, N> &left, const Dequeue<U, M> &right) noexcept {
     return !(left == right);
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool is_empty(const Dequeue<T> &dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr bool is_empty(const Dequeue<T, N> &dequeue) noexcept {
     return dequeue.size == 0;
 }
 
-template <Is_Trivial_Value T, typename U>
-[[nodiscard]] constexpr Find_Index find_index(const Dequeue<T> &dequeue, const U &needle) noexcept;
+template <Is_Trivial_Value T, usize N>
+    requires (N > 0)
+[[nodiscard]] constexpr bool is_full(const Dequeue<T, N> &dequeue) noexcept {
+    return dequeue.size >= N;
+}
 
-template <Is_Trivial_Value T, typename U>
-[[nodiscard]] constexpr bool contains(const Dequeue<T> &dequeue, const U &needle) noexcept {
+template <Is_Trivial_Value T, usize N, typename U>
+[[nodiscard]] constexpr Find_Index find_index(const Dequeue<T, N> &dequeue, const U &needle) noexcept;
+
+template <Is_Trivial_Value T, usize N, typename U>
+[[nodiscard]] constexpr bool contains(const Dequeue<T, N> &dequeue, const U &needle) noexcept {
     return find_index(dequeue, needle).found;
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr T *get_first(Dequeue<T> *dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr T *get_first(Dequeue<T, N> *dequeue) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
     if (dequeue->size == 0) return nullptr;
     return dequeue->data + dequeue->head;
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr const T *get_first(const Dequeue<T> &dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr const T *get_first(const Dequeue<T, N> &dequeue) noexcept {
     if (dequeue.size == 0) return nullptr;
     return dequeue.data + dequeue.head;
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr T *get_last(Dequeue<T> *dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr T *get_last(Dequeue<T, N> *dequeue) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
     if (dequeue->size == 0) return nullptr;
-    return dequeue->data + detail::dequeue_slot(*dequeue, dequeue->size - 1);
+    return dequeue->data + detail::get_ring_slot(*dequeue, dequeue->size - 1);
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr const T *get_last(const Dequeue<T> &dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr const T *get_last(const Dequeue<T, N> &dequeue) noexcept {
     if (dequeue.size == 0) return nullptr;
-    return &detail::dequeue_at(dequeue, dequeue.size - 1);
+    return &detail::ring_at(dequeue, dequeue.size - 1);
 }
 
 // Rotates storage so the live range occupies [0, size). Logical order stays the same.
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr auto to_slice(Dequeue<T> *dequeue) noexcept -> Slice<T> {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr auto to_slice(Dequeue<T, N> *dequeue) noexcept -> Slice<T> {
     NOSTD_ASSERT(dequeue != nullptr);
-    detail::move_dequeue_to_front(dequeue);
+    detail::move_ring_to_front(dequeue);
     return create_slice(dequeue->data, dequeue->size);
+}
+
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr Dequeue<T, N>::operator Slice<T>() noexcept {
+    return to_slice(this);
 }
 
 template <Is_Trivial_Value T>
@@ -552,13 +580,15 @@ template <Is_Trivial_Value T>
     return to_slice(this);
 }
 
-template <Is_Trivial_Value T, typename U>
-[[nodiscard]] constexpr Find_Index find_index(const Dequeue<T> &dequeue, const U &needle) noexcept {
+template <Is_Trivial_Value T, usize N, typename U>
+[[nodiscard]] constexpr Find_Index find_index(const Dequeue<T, N> &dequeue, const U &needle) noexcept {
     static_assert(Is_Equal_Comparable<T, U>, "find_index() expects the element type to support ==!");
-    NOSTD_ASSERT(dequeue.data != nullptr || dequeue.size == 0);
+    if constexpr (N == 0) {
+        NOSTD_ASSERT(dequeue.data != nullptr || dequeue.size == 0);
+    }
 
     for (usize index = 0; index < dequeue.size; index += 1) {
-        if (Default_Equal{}(detail::dequeue_at(dequeue, index), needle)) {
+        if (Default_Equal{}(detail::ring_at(dequeue, index), needle)) {
             return {
                 .index = index,
                 .found = true
@@ -568,68 +598,70 @@ template <Is_Trivial_Value T, typename U>
     return {};
 }
 
-template <Is_Trivial_Value T>
-constexpr void sort(Dequeue<T> *dequeue, Allocator allocator = get_allocator()) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr void sort(Dequeue<T, N> *dequeue, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
-    detail::move_dequeue_to_front(dequeue);
+    detail::move_ring_to_front(dequeue);
     sort(dequeue->data, dequeue->size, allocator);
 }
 
-template <Is_Trivial_Value T, typename Less>
+template <Is_Trivial_Value T, usize N, typename Less>
     requires Is_Less_Function<Less, T>
-constexpr void sort(Dequeue<T> *dequeue, const Less &less, Allocator allocator = get_allocator()) noexcept {
+constexpr void sort(Dequeue<T, N> *dequeue, const Less &less, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
-    detail::move_dequeue_to_front(dequeue);
+    detail::move_ring_to_front(dequeue);
     sort(dequeue->data, dequeue->size, less, allocator);
 }
 
-template <Is_Trivial_Value T>
-constexpr void stable_sort(Dequeue<T> *dequeue, Allocator allocator = get_allocator()) noexcept {
+template <Is_Trivial_Value T, usize N>
+constexpr void stable_sort(Dequeue<T, N> *dequeue, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
-    detail::move_dequeue_to_front(dequeue);
+    detail::move_ring_to_front(dequeue);
     stable_sort(dequeue->data, dequeue->size, allocator);
 }
 
-template <Is_Trivial_Value T, typename Less>
+template <Is_Trivial_Value T, usize N, typename Less>
     requires Is_Less_Function<Less, T>
-constexpr void stable_sort(Dequeue<T> *dequeue, const Less &less, Allocator allocator = get_allocator()) noexcept {
+constexpr void stable_sort(Dequeue<T, N> *dequeue, const Less &less, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
-    detail::move_dequeue_to_front(dequeue);
+    detail::move_ring_to_front(dequeue);
     stable_sort(dequeue->data, dequeue->size, less, allocator);
 }
 
-template <Is_Trivial_Value T, typename Less>
+template <Is_Trivial_Value T, usize N, typename Less>
     requires Is_Less_Function<Less, T>
-[[nodiscard]] constexpr bool is_sorted(const Dequeue<T> &dequeue, const Less &less) noexcept {
-    NOSTD_ASSERT(dequeue.data != nullptr || dequeue.size == 0);
+[[nodiscard]] constexpr bool is_sorted(const Dequeue<T, N> &dequeue, const Less &less) noexcept {
+    if constexpr (N == 0) {
+        NOSTD_ASSERT(dequeue.data != nullptr || dequeue.size == 0);
+    }
 
     for (usize index = 1; index < dequeue.size; index += 1) {
-        if (less(detail::dequeue_at(dequeue, index), detail::dequeue_at(dequeue, index - 1))) return false;
+        if (less(detail::ring_at(dequeue, index), detail::ring_at(dequeue, index - 1))) return false;
     }
     return true;
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr bool is_sorted(const Dequeue<T> &dequeue) noexcept {
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr bool is_sorted(const Dequeue<T, N> &dequeue) noexcept {
     static_assert(Is_Less_Comparable<T>, "is_sorted() expects the element type to support <!");
     return is_sorted(dequeue, detail::Sort_Less_Than{});
 }
 
-template <Is_Character Char, Is_Trivial_Value T>
-constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Dequeue<T> &value) noexcept {
+template <Is_Character Char, Is_Trivial_Value T, usize N>
+constexpr void format_one(Basic_Format_Buffer<Char> *buffer, const Dequeue<T, N> &value) noexcept {
     NOSTD_ASSERT(buffer != nullptr);
 
     append(buffer, static_cast<Char>('['));
     for (usize index = 0; index < value.size; index += 1) {
         if (index > 0) append_ascii(buffer, ", ");
-        format_argument(buffer, detail::dequeue_at(value, index));
+        format_argument(buffer, detail::ring_at(value, index));
     }
     append(buffer, static_cast<Char>(']'));
 }
 
-template <Is_Trivial_Value T>
-[[nodiscard]] constexpr u64 hash(const Dequeue<T> &dequeue) noexcept {
-    return detail::hash_dequeue(dequeue);
+template <Is_Trivial_Value T, usize N>
+[[nodiscard]] constexpr u64 hash(const Dequeue<T, N> &dequeue) noexcept {
+    return detail::hash_ring(dequeue);
 }
 
 } // namespace nostd
