@@ -5,6 +5,7 @@
 #include <nostd/compiler.hpp>
 #include <nostd/format.hpp>
 #include <nostd/hash.hpp>
+#include <nostd/meta.hpp>
 #include <nostd/slice.hpp>
 #include <nostd/sort.hpp>
 #include <nostd/string_view.hpp>
@@ -102,6 +103,38 @@ bool accepts_view(String_View view) {
 
 } // namespace
 
+static_assert(Is_Trivial_Value<String>);
+static_assert(Is_Trivial_Value<Static_String<6>>);
+
+static constexpr bool string_assignment() noexcept {
+    String text = "text";
+    if (text != "text" || text.data[4] != '\0') return false;
+    text = "longer string";
+    if (text != "longer string" || text.data[text.size] != '\0') return false;
+    char *data = text.data;
+    text = text.data + 7;
+    if (text != "string" || text.data != data || text.data[6] != '\0') return false;
+    text = create_string_view(text.data, 3);
+    if (text != "str" || text.data[3] != '\0') return false;
+    text = "";
+    if (text.size != 0 || text.data != data || text.data[0] != '\0') return false;
+    destroy(&text);
+
+    Static_String<6> fixed = "text";
+    if (fixed != "text") return false;
+    fixed = "string";
+    if (fixed != "string" || fixed.data[6] != '\0') return false;
+    fixed = fixed.data + 3;
+    if (fixed != "ing" || fixed.data[3] != '\0') return false;
+    fixed = "";
+    if (fixed.size != 0 || fixed.data[0] != '\0') return false;
+
+    Static_String16<3> wide = u"a\0b";
+    return wide.size == 3 && wide == u"a\0b" && wide.data[3] == 0;
+}
+
+static_assert(string_assignment());
+
 static constexpr bool string_batches() noexcept {
     Static_String<4> fixed;
     if (!try_insert(&fixed, 0, "abcd") || try_insert(&fixed, 2, "e")) return false;
@@ -118,6 +151,7 @@ static constexpr bool string_batches() noexcept {
 static_assert(string_batches());
 
 void test_string() {
+    CHECK(string_assignment());
     CHECK(string_batches());
     CHECK(comptime_static_string());
 #if NOSTD_HAS_CONSTEXPR_ALLOCATION
@@ -224,11 +258,19 @@ void test_string() {
     options.initial_capacity = 4096;
     init(&arena, options);
     String on_arena;
-    init(&on_arena, 4, to_allocator(&arena));
-    append(&on_arena, "abcd");
-    append(&on_arena, "ef");
+    on_arena.allocator = to_allocator(&arena);
+    init(&on_arena, 4, get_temporary_allocator());
+    CHECK(get_used_bytes(arena) > 0);
+    on_arena = "abcd";
+    on_arena = "abcdef";
+    CHECK(on_arena.allocator.data == &arena);
     CHECK(on_arena == "abcdef");
     CHECK(on_arena.data[on_arena.size] == '\0');
+    destroy(&on_arena);
+
+    on_arena.allocator = to_allocator(&arena);
+    on_arena = "text";
+    CHECK(on_arena.allocator.data == &arena && on_arena == "text");
     destroy(&on_arena);
     destroy(&arena);
 

@@ -146,11 +146,10 @@ template <Is_Trivial_Value T>
 inline void init(SPSC_Queue<T> *queue, usize capacity = 0, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(queue != nullptr);
     NOSTD_ASSERT(queue->_first == nullptr);
-    NOSTD_ASSERT(is_valid(allocator));
 
-    queue->allocator = allocator;
+    detail::init_allocator(&queue->allocator, allocator);
     if (capacity != 0) {
-        queue->_first = detail::create_spsc_block(allocator, capacity, sizeof(T), alignof(T));
+        queue->_first = detail::create_spsc_block(queue->allocator, capacity, sizeof(T), alignof(T));
         queue->_tail  = queue->_first;
     }
 }
@@ -183,7 +182,7 @@ inline usize push(
             return items.size;
         }
 
-        if (!is_valid(queue->allocator)) queue->allocator = get_allocator();
+        detail::remember_allocator(&queue->allocator);
         const usize capacity = grow_capacity(tail ? tail->capacity : 0, items.size, 8);
         auto *block = detail::create_spsc_block(queue->allocator, capacity, sizeof(T), alignof(T));
         if (!block) return 0;

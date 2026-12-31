@@ -227,6 +227,7 @@ void init(Arena *arena, Arena_Options options) noexcept {
     NOSTD_ASSERT(arena->head == nullptr, "Arena is already initialized!");
     NOSTD_ASSERT(options.initial_capacity != 0);
     NOSTD_ASSERT(options.max_capacity >= options.initial_capacity, "Max capacity (%) must be greater than or equal to initial capacity (%)!", options.max_capacity, options.initial_capacity);
+    if (is_valid(arena->options.backing)) options.backing = arena->options.backing;
     if (!is_valid(options.backing)) options.backing = HEAP_ALLOCATOR;
 
     arena->options          = options;
@@ -250,6 +251,7 @@ void destroy(Arena *arena) noexcept {
 
     free_chain(arena, arena->head);
     free_chain(arena, arena->spare);
+    arena->options.backing  = {};
     arena->head             = nullptr;
     arena->spare            = nullptr;
     arena->ptr              = nullptr;

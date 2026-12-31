@@ -94,9 +94,8 @@ template <Is_Trivial_Value T>
 inline void init(MPMC_Queue<T> *queue, usize capacity = 0, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(queue != nullptr);
     NOSTD_ASSERT(!queue->_storage.blocks);
-    NOSTD_ASSERT(is_valid(allocator));
 
-    queue->_storage.allocator = allocator;
+    detail::init_allocator(&queue->_storage.allocator, allocator);
     if (capacity) detail::reserve_mpmc(&queue->_state, &queue->_storage, capacity, sizeof(T), alignof(T));
 }
 

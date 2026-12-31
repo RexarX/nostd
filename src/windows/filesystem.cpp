@@ -418,7 +418,7 @@ bool is_directory_target(String_View path) noexcept {
 File_Error get_absolute_path(String_View path, String *out, Allocator allocator) noexcept {
     const auto mark = get_temporary_mark();
     defer {
-        if (allocator.proc != temporary_allocator_proc) rewind_temporary_storage(mark);
+        if (out->allocator.proc != temporary_allocator_proc) rewind_temporary_storage(mark);
     };
     const Native_Path native    = to_native_path(path);
     const Dword needed  = GetFullPathNameW(native.data, 0, nullptr, nullptr);
@@ -442,7 +442,10 @@ File_Error get_working_directory(String *out, Allocator allocator) noexcept {
     const Dword needed = GetCurrentDirectoryW(0, nullptr);
     if (needed == 0) return last_error();
 
-    NOSTD_TEMPORARY_SCOPE();
+    const auto mark = get_temporary_mark();
+    defer {
+        if (out->allocator.proc != temporary_allocator_proc) rewind_temporary_storage(mark);
+    };
     auto *wide = static_cast<wchar *>(allocate_temporary(static_cast<usize>(needed) * sizeof(wchar)));
     if (wide == nullptr) [[unlikely]] {
         NOSTD_PANIC("Temporary allocation failed!");

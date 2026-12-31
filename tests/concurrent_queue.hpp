@@ -96,7 +96,13 @@ void check_queue_storage() {
     CHECK(!try_pop(&queue).popped);
     CHECK(to_string_view(format<64>("%", queue)) == "[]");
     CHECK(!try_push(&queue, 1));
-    init(&queue, 2, allocator);
+    if constexpr (requires { queue.allocator; }) {
+        queue.allocator = allocator;
+    } else {
+        queue._storage.allocator = allocator;
+    }
+    init(&queue, 2);
+    CHECK(counts.allocations > 0);
     CHECK(is_empty(queue));
     const usize reserved = counts.allocations;
     CHECK(try_push(&queue, input) == 2);

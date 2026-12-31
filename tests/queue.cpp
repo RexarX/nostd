@@ -249,7 +249,9 @@ void test_queue() {
     options.initial_capacity = 4096;
     init(&arena, options);
     Queue<int> from_arena;
-    init_with_allocator(&from_arena, to_allocator(&arena));
+    from_arena.allocator = to_allocator(&arena);
+    init_with_allocator(&from_arena, {});
+    CHECK(from_arena.allocator.data == &arena);
     push(&from_arena, 11);
     push(&from_arena, *get_first(&from_arena));
     CHECK(pop(&from_arena) == 11);

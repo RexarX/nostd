@@ -25,19 +25,6 @@ template <typename Ring>
     return ring.data[get_ring_slot(ring, index)];
 }
 
-template <typename Ring>
-constexpr void remember_ring_allocator(Ring *ring) noexcept {
-    NOSTD_ASSERT(ring != nullptr);
-    if (is_valid(ring->allocator)) [[likely]] {
-        return;
-    }
-    if consteval {
-        return;
-    }
-    ring->allocator = get_allocator();
-    NOSTD_ASSERT(is_valid(ring->allocator));
-}
-
 // One sequence, including the wrap from the end of the buffer back to index 0.
 // Matches hash_range of the same elements laid out contiguously.
 template <typename Ring>
@@ -115,7 +102,7 @@ template <typename Ring>
     if (ring->size == 0) ring->head = 0;
     if (ring->capacity == ring->size) return true;
 
-    remember_ring_allocator(ring);
+    remember_allocator(&ring->allocator);
     if (ring->size == 0) {
         any_free_array(ring->allocator, ring->data);
         ring->data     = nullptr;

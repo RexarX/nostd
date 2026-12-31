@@ -265,7 +265,9 @@ void test_array() {
     options.initial_capacity = 4096;
     init(&arena, options);
     Array<int> from_arena;
-    init_with_allocator(&from_arena, to_allocator(&arena));
+    from_arena.allocator = to_allocator(&arena);
+    init_with_allocator(&from_arena, {});
+    CHECK(from_arena.allocator.data == &arena);
     append(&from_arena, 11);
     append(&from_arena, from_arena[0]);
     CHECK(from_arena.size == 2);

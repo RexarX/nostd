@@ -101,5 +101,10 @@ void test_arena() {
     CHECK(outer_used > 0);
     destroy(&inner);
     CHECK(get_used_bytes(outer) == outer_used);
+    CHECK(!is_valid(inner.options.backing));
+    inner.options.backing = to_allocator(&outer);
+    init(&inner, options);
+    CHECK(get_used_bytes(outer) > outer_used);
+    destroy(&inner);
     destroy(&outer);
 }

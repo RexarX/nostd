@@ -154,26 +154,17 @@ template <Is_Trivial_Value T>
 constexpr void init(Dequeue<T> *dequeue, usize capacity = 0, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(dequeue != nullptr);
     NOSTD_ASSERT(dequeue->data == nullptr, "Dequeue is already initialized!");
-    if !consteval {
-        NOSTD_ASSERT(is_valid(allocator));
-    }
 
-    dequeue->size      = 0;
-    dequeue->capacity  = 0;
-    dequeue->head      = 0;
-    dequeue->allocator = allocator;
+    dequeue->size     = 0;
+    dequeue->capacity = 0;
+    dequeue->head     = 0;
+    detail::init_allocator(&dequeue->allocator, allocator);
     if (capacity > 0) reserve(dequeue, capacity);
 }
 
 // At compile time `allocator` is ignored and storage comes from new/delete.
 template <Is_Trivial_Value T>
 constexpr void init_with_allocator(Dequeue<T> *dequeue, Allocator allocator = get_allocator()) noexcept {
-    NOSTD_ASSERT(dequeue != nullptr);
-    NOSTD_ASSERT(dequeue->data == nullptr, "Dequeue is already initialized!");
-    if !consteval {
-        NOSTD_ASSERT(is_valid(allocator));
-    }
-
     init(dequeue, 0, allocator);
 }
 
@@ -206,7 +197,7 @@ template <Is_Trivial_Value T>
     if (dequeue->size == 0) dequeue->head = 0;
     if (capacity <= dequeue->capacity) return true;
 
-    detail::remember_ring_allocator(dequeue);
+    detail::remember_allocator(&dequeue->allocator);
     const usize old_capacity = dequeue->capacity;
     const usize old_head     = dequeue->head;
     const bool wrapped       = old_head != 0 && dequeue->size > old_capacity - old_head;

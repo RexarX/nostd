@@ -268,6 +268,30 @@ NOSTD_API void reset_allocator() noexcept;
     return detail::get_thread_allocator();
 }
 
+namespace detail {
+
+constexpr void init_allocator(Allocator *stored, Allocator allocator) noexcept {
+    NOSTD_ASSERT(stored != nullptr);
+    if (is_valid(*stored)) return;
+    if !consteval {
+        NOSTD_ASSERT(is_valid(allocator));
+    }
+    *stored = allocator;
+}
+
+constexpr void remember_allocator(Allocator *stored) noexcept {
+    NOSTD_ASSERT(stored != nullptr);
+    if (is_valid(*stored)) [[likely]] {
+        return;
+    }
+    if !consteval {
+        *stored = get_allocator();
+        NOSTD_ASSERT(is_valid(*stored));
+    }
+}
+
+} // namespace detail
+
 [[nodiscard]] inline void *allocate_uninitialized(usize size, usize alignment = DEFAULT_ALIGNMENT) noexcept {
     return allocate_uninitialized(get_allocator(), size, alignment);
 }

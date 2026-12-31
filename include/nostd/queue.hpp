@@ -97,26 +97,17 @@ template <Is_Trivial_Value T>
 constexpr void init(Queue<T> *queue, usize capacity = 0, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(queue != nullptr);
     NOSTD_ASSERT(queue->data == nullptr, "Queue is already initialized!");
-    if !consteval {
-        NOSTD_ASSERT(is_valid(allocator));
-    }
 
-    queue->size      = 0;
-    queue->capacity  = 0;
-    queue->head      = 0;
-    queue->allocator = allocator;
+    queue->size     = 0;
+    queue->capacity = 0;
+    queue->head     = 0;
+    detail::init_allocator(&queue->allocator, allocator);
     if (capacity > 0) reserve(queue, capacity);
 }
 
 // At compile time `allocator` is ignored and storage comes from new/delete.
 template <Is_Trivial_Value T>
 constexpr void init_with_allocator(Queue<T> *queue, Allocator allocator = get_allocator()) noexcept {
-    NOSTD_ASSERT(queue != nullptr);
-    NOSTD_ASSERT(queue->data == nullptr, "Queue is already initialized!");
-    if !consteval {
-        NOSTD_ASSERT(is_valid(allocator));
-    }
-
     init(queue, 0, allocator);
 }
 
@@ -151,7 +142,7 @@ template <Is_Trivial_Value T>
     if (queue->size == 0) queue->head = 0;
     if (capacity <= queue->capacity) return true;
 
-    detail::remember_ring_allocator(queue);
+    detail::remember_allocator(&queue->allocator);
     const usize old_capacity = queue->capacity;
     T *memory = any_resize_array(queue->allocator, queue->data, old_capacity, capacity);
     if (memory == nullptr) [[unlikely]] {

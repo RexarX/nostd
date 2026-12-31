@@ -1,6 +1,7 @@
 #include <nostd/mem/offset.hpp>
 
 #include <nostd/mem/allocator.hpp>
+#include <nostd/mem/arena.hpp>
 #include <nostd/types.hpp>
 
 #include "../check.hpp"
@@ -62,8 +63,12 @@ void test_offset() {
     CHECK(get_free_bytes(offset) == 4096);
     destroy(&offset);
 
+    Arena arena;
+    init(&arena);
     Offset packed;
+    packed.backing = to_allocator(&arena);
     init(&packed, 192, 32);
+    CHECK(get_used_bytes(arena) > 0);
     Offset_Allocation left   = allocate(&packed, 64);
     Offset_Allocation middle = allocate(&packed, 64);
     Offset_Allocation right  = allocate(&packed, 64);
@@ -80,4 +85,6 @@ void test_offset() {
     CHECK(get_free_bytes(packed) == 192);
     CHECK(is_empty(packed));
     destroy(&packed);
+    CHECK(!is_valid(packed.backing));
+    destroy(&arena);
 }

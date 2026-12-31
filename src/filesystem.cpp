@@ -286,7 +286,6 @@ File_Error read_entire_file(File *file, String *out, Allocator allocator) noexce
     NOSTD_ASSERT(is_open(*file));
     NOSTD_ASSERT(out != nullptr);
     NOSTD_ASSERT(out->data == nullptr);
-    NOSTD_ASSERT(is_valid(allocator));
 
     init_with_allocator(out, allocator);
     const File_Error error = read_rest(file, out, false);
@@ -434,7 +433,6 @@ File_Error list_directory(
         Visit_Options options,
         Allocator allocator) noexcept {
     NOSTD_ASSERT(paths != nullptr);
-    NOSTD_ASSERT(is_valid(allocator));
 
     if (paths->data == nullptr) init(paths, 0, allocator);
     return visit_directory(path, list_one, paths, options);
@@ -490,7 +488,6 @@ File_Error process_changes(File_Watcher *watcher, File_Change_Callback callback,
 File_Error get_absolute_path(String_View path, String *out, Allocator allocator) noexcept {
     NOSTD_ASSERT(out != nullptr);
     NOSTD_ASSERT(out->data == nullptr);
-    NOSTD_ASSERT(is_valid(allocator));
 
     return native::get_absolute_path(path, out, allocator);
 }
@@ -498,7 +495,6 @@ File_Error get_absolute_path(String_View path, String *out, Allocator allocator)
 File_Error get_working_directory(String *out, Allocator allocator) noexcept {
     NOSTD_ASSERT(out != nullptr);
     NOSTD_ASSERT(out->data == nullptr);
-    NOSTD_ASSERT(is_valid(allocator));
 
     return native::get_working_directory(out, allocator);
 }
@@ -513,9 +509,9 @@ void init(Buffered_Writer *writer, File *file, usize capacity, Allocator allocat
     NOSTD_ASSERT(writer->data == nullptr);
     NOSTD_ASSERT(file != nullptr);
     NOSTD_ASSERT(capacity >= 2);
-    NOSTD_ASSERT(is_valid(allocator));
+    detail::init_allocator(&writer->allocator, allocator);
 
-    u8 *buffer = allocate_array<u8>(allocator, capacity);
+    u8 *buffer = allocate_array<u8>(writer->allocator, capacity);
     if (buffer == nullptr) [[unlikely]] {
         NOSTD_PANIC("File buffer allocation failed!");
     }
@@ -524,7 +520,6 @@ void init(Buffered_Writer *writer, File *file, usize capacity, Allocator allocat
     writer->data      = buffer;
     writer->size      = 0;
     writer->capacity  = capacity;
-    writer->allocator = allocator;
     writer->error     = File_Error::NONE;
 }
 
@@ -605,9 +600,9 @@ void init(Buffered_Reader *reader, File *file, usize capacity, Allocator allocat
     NOSTD_ASSERT(reader->data == nullptr);
     NOSTD_ASSERT(file != nullptr);
     NOSTD_ASSERT(capacity >= 2);
-    NOSTD_ASSERT(is_valid(allocator));
+    detail::init_allocator(&reader->allocator, allocator);
 
-    u8 *buffer = allocate_array<u8>(allocator, capacity);
+    u8 *buffer = allocate_array<u8>(reader->allocator, capacity);
     if (buffer == nullptr) [[unlikely]] {
         NOSTD_PANIC("File buffer allocation failed!");
     }
@@ -617,7 +612,6 @@ void init(Buffered_Reader *reader, File *file, usize capacity, Allocator allocat
     reader->start     = 0;
     reader->end       = 0;
     reader->capacity  = capacity;
-    reader->allocator = allocator;
     reader->error     = File_Error::NONE;
 }
 

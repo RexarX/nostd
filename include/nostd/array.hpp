@@ -35,7 +35,7 @@ struct Array<T, 0> {
     T *data             = nullptr;
     usize size          = 0;
     usize capacity      = 0;
-    // Empty until init() or the first growing call, which stores get_allocator().
+    // A preset allocator takes precedence over the one passed to init().
     Allocator allocator;
 
     [[nodiscard]] constexpr T &operator[](usize index) noexcept;
@@ -108,24 +108,6 @@ template <Is_Trivial_Value T, usize N>
     return create_slice(static_cast<const T *>(data), size);
 }
 
-namespace detail {
-
-// At compile time the allocator is left empty. any_* ignores it and uses new/delete.
-template <Is_Trivial_Value T>
-constexpr void remember_allocator(::nostd::Array<T> *array) noexcept {
-    if (is_valid(array->allocator)) [[likely]] {
-        return;
-    }
-    if consteval {
-        return;
-    }
-
-    array->allocator = get_allocator();
-    NOSTD_ASSERT(is_valid(array->allocator));
-}
-
-} // namespace detail
-
 template <Is_Trivial_Value T>
 constexpr void reserve(Array<T> *array, usize capacity) noexcept;
 
@@ -140,25 +122,16 @@ template <Is_Trivial_Value T>
 constexpr void init(Array<T> *array, usize capacity = 0, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(array != nullptr);
     NOSTD_ASSERT(array->data == nullptr, "Array is already initialized!");
-    if !consteval {
-        NOSTD_ASSERT(is_valid(allocator));
-    }
 
-    array->size      = 0;
-    array->capacity  = 0;
-    array->allocator = allocator;
+    array->size     = 0;
+    array->capacity = 0;
+    detail::init_allocator(&array->allocator, allocator);
     if (capacity > 0) reserve(array, capacity);
 }
 
 // At compile time `allocator` is ignored and storage comes from new/delete.
 template <Is_Trivial_Value T>
 constexpr void init_with_allocator(Array<T> *array, Allocator allocator = get_allocator()) noexcept {
-    NOSTD_ASSERT(array != nullptr);
-    NOSTD_ASSERT(array->data == nullptr, "Array is already initialized!");
-    if !consteval {
-        NOSTD_ASSERT(is_valid(allocator));
-    }
-
     init(array, 0, allocator);
 }
 
@@ -209,7 +182,7 @@ template <Is_Trivial_Value T>
     NOSTD_ASSERT(array->size <= array->capacity);
     if (capacity <= array->capacity) return true;
 
-    detail::remember_allocator(array);
+    detail::remember_allocator(&array->allocator);
     T *memory = any_resize_array(array->allocator, array->data, array->capacity, capacity);
     if (memory == nullptr) [[unlikely]] {
         return false;
@@ -235,7 +208,7 @@ template <Is_Trivial_Value T>
     NOSTD_ASSERT(array->size <= array->capacity);
     if (array->capacity == array->size) return true;
 
-    detail::remember_allocator(array);
+    detail::remember_allocator(&array->allocator);
     if (array->size == 0) {
         any_free_array(array->allocator, array->data);
         array->data     = nullptr;

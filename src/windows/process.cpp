@@ -232,7 +232,12 @@ String get_env(String_View name, Allocator allocator) noexcept {
         }
         if (!written) return {};
         const auto text = utf16_to_utf8(create_slice(buffer.data, written), allocator);
-        return {text.data, text.size, text.size, allocator};
+        String result;
+        result.data      = text.data;
+        result.size      = text.size;
+        result.capacity  = text.size;
+        result.allocator = allocator;
+        return result;
     }
     if (!needed) return {};
     String empty;

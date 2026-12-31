@@ -337,7 +337,13 @@ void test_filesystem() {
     CHECK(open(&file, buffered_path, File_Mode::WRITE) == File_Error::NONE);
     u8 storage[8] = {};
     Buffered_Writer writer;
+    writer.allocator = TEMPORARY_ALLOCATOR;
+    init(&writer, &file, 8);
+    CHECK(writer.allocator.proc == temporary_allocator_proc);
+    destroy(&writer);
+    writer.allocator = TEMPORARY_ALLOCATOR;
     init(&writer, &file, storage);
+    CHECK(writer.allocator.proc == nullptr);
     const u8 first[] = {'1', '2', '3', '4', '5'};
     CHECK(write(&writer, first) == File_Error::NONE);
     CHECK(write(&writer, "67890ABCDE", 10) == File_Error::NONE);
@@ -353,7 +359,13 @@ void test_filesystem() {
     CHECK(write_entire_file(lines_path, "one\r\ntwo\nthree-is-longer-than-eight\nlast") == File_Error::NONE);
     CHECK(open(&file, lines_path, File_Mode::READ) == File_Error::NONE);
     Buffered_Reader reader;
+    reader.allocator = TEMPORARY_ALLOCATOR;
+    init(&reader, &file, 8);
+    CHECK(reader.allocator.proc == temporary_allocator_proc);
+    destroy(&reader);
+    reader.allocator = TEMPORARY_ALLOCATOR;
     init(&reader, &file, storage);
+    CHECK(reader.allocator.proc == nullptr);
     CHECK(read(&reader, {}, &got) == File_Error::NONE && got == 0);
     String line;
     init(&line);
@@ -405,14 +417,22 @@ void test_filesystem() {
     destroy_strings(&listed);
 
     String absolute;
+    absolute.allocator = TEMPORARY_ALLOCATOR;
+    const auto mark = get_temporary_mark();
     CHECK(get_absolute_path(hello, &absolute) == File_Error::NONE);
+    CHECK(absolute.allocator.proc == temporary_allocator_proc);
+    CHECK(get_temporary_mark().ptr != mark.ptr);
     CHECK(is_absolute_path(absolute));
     CHECK(get_file_name(absolute) == "hello.txt");
     destroy(&absolute);
 
     CHECK(set_working_directory(root) == File_Error::NONE);
     String inside;
+    inside.allocator = TEMPORARY_ALLOCATOR;
+    const auto before = get_temporary_mark();
     CHECK(get_working_directory(&inside) == File_Error::NONE);
+    CHECK(inside.allocator.proc == temporary_allocator_proc);
+    CHECK(get_temporary_mark().ptr != before.ptr);
     CHECK(is_absolute_path(inside));
     CHECK(set_working_directory(cwd) == File_Error::NONE);
     destroy(&inside);

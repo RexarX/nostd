@@ -55,7 +55,7 @@ struct Arena_Stats {
 // Individual frees do nothing. reset() keeps memory: an overflowing cycle is
 // replaced by one block sized to that cycle's peak.
 struct Arena {
-    Arena_Options options;
+    Arena_Options options = {.backing = {}};
 
     Arena_Block *head      = nullptr;
     Arena_Block *spare     = nullptr;

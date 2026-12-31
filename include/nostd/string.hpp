@@ -21,13 +21,56 @@ namespace nostd {
 // First automatic growth lands here, then capacity doubles. The NUL slot is extra.
 inline constexpr usize STRING_MIN_CAPACITY = 8;
 
+namespace detail {
+
+template <typename Text, typename T>
+concept Is_String_Source = requires(const Text &text) { Basic_String_View<T>{text}; };
+
+template <Is_Character T, Is_String_Source<T> Text>
+[[nodiscard]] constexpr auto get_text_view(const Text &text) noexcept -> Basic_String_View<T> {
+    if constexpr (Is_Array<Text>) {
+        constexpr usize N = sizeof(text) / sizeof(T);
+        return create_string_view(text, text[N - 1] == T{} ? N - 1 : N);
+    } else {
+        return Basic_String_View<T>{text};
+    }
+}
+
+template <typename String, Is_Character T>
+constexpr void assign_text(String *string, Basic_String_View<T> text) noexcept {
+    NOSTD_ASSERT(string != nullptr);
+    if (text.size == 0) {
+        clear(string);
+        return;
+    }
+
+    // clear() would overwrite the first character of an aliased source.
+    string->size = 0;
+    append(string, text);
+}
+
+} // namespace detail
+
 template <Is_Character T>
 struct Basic_String {
     T *data             = nullptr;
     usize size          = 0;
     usize capacity      = 0;
-    // Empty until init() or the first growing call, which stores get_allocator().
+    // A preset allocator takes precedence over the one passed to init().
     Allocator allocator;
+
+    constexpr Basic_String() noexcept = default;
+
+    template <detail::Is_String_Source<T> Text>
+    constexpr Basic_String(const Text &text) noexcept {
+        detail::assign_text(this, detail::get_text_view<T>(text));
+    }
+
+    template <detail::Is_String_Source<T> Text>
+    constexpr Basic_String &operator=(const Text &text) noexcept {
+        detail::assign_text(this, detail::get_text_view<T>(text));
+        return *this;
+    }
 
     [[nodiscard]] constexpr T &operator[](usize index) noexcept;
     [[nodiscard]] constexpr const T &operator[](usize index) const noexcept;
@@ -41,6 +84,19 @@ struct Basic_Static_String {
     // One extra unit holds the trailing NUL. capacity is N.
     T data[N + 1] = {};
     usize size    = 0;
+
+    constexpr Basic_Static_String() noexcept = default;
+
+    template <detail::Is_String_Source<T> Text>
+    constexpr Basic_Static_String(const Text &text) noexcept {
+        detail::assign_text(this, detail::get_text_view<T>(text));
+    }
+
+    template <detail::Is_String_Source<T> Text>
+    constexpr Basic_Static_String &operator=(const Text &text) noexcept {
+        detail::assign_text(this, detail::get_text_view<T>(text));
+        return *this;
+    }
 
     [[nodiscard]] constexpr T &operator[](usize index) noexcept;
     [[nodiscard]] constexpr const T &operator[](usize index) const noexcept;
@@ -180,20 +236,6 @@ struct Borrowed_Text {
         return false;
     }
     return try_subtract(result, old_size, shrink);
-}
-
-// At compile time the allocator is left empty. any_* ignores it and uses new/delete.
-template <Is_Character T>
-constexpr void remember_allocator(Basic_String<T> *string) noexcept {
-    if (is_valid(string->allocator)) [[likely]] {
-        return;
-    }
-
-    if consteval {
-        return;
-    }
-    string->allocator = get_allocator();
-    NOSTD_ASSERT(is_valid(string->allocator));
 }
 
 template <Is_Character T>
@@ -344,13 +386,10 @@ template <Is_Character T>
 constexpr void init(Basic_String<T> *string, usize capacity = 0, Allocator allocator = get_allocator()) noexcept {
     NOSTD_ASSERT(string != nullptr);
     NOSTD_ASSERT(string->data == nullptr, "String is already initialized!");
-    if !consteval {
-        NOSTD_ASSERT(is_valid(allocator));
-    }
 
-    string->size      = 0;
-    string->capacity  = 0;
-    string->allocator = allocator;
+    string->size     = 0;
+    string->capacity = 0;
+    detail::init_allocator(&string->allocator, allocator);
     if (capacity > 0) reserve(string, capacity);
 }
 
@@ -376,7 +415,7 @@ template <Is_Character T, usize N>
 [[nodiscard]] constexpr auto create_string(
         const T (&literal)[N],
         Allocator allocator = get_allocator()) noexcept -> Basic_String<T> {
-    return create_string(Basic_String_View<T>(literal), allocator);
+    return create_string(detail::get_text_view<T>(literal), allocator);
 }
 
 // A reference keeps a string literal from decaying to const T * and matching this too.
@@ -447,7 +486,7 @@ template <Is_Character T>
         return false;
     }
 
-    detail::remember_allocator(string);
+    detail::remember_allocator(&string->allocator);
     const usize old_count = string->data == nullptr ? 0 : string->capacity + 1;
     T *memory = any_resize_array(string->allocator, string->data, old_count, new_count);
     if (memory == nullptr) [[unlikely]] {
@@ -476,7 +515,7 @@ template <Is_Character T>
     NOSTD_ASSERT(string->size <= string->capacity);
 
     if (string->capacity == string->size) return true;
-    detail::remember_allocator(string);
+    detail::remember_allocator(&string->allocator);
     if (string->size == 0) {
         any_free_array(string->allocator, string->data);
         string->data     = nullptr;
@@ -598,7 +637,7 @@ constexpr void insert(Basic_String<T> *string, usize index, Identity<Basic_Strin
         return;
     }
 
-    detail::remember_allocator(string);
+    detail::remember_allocator(&string->allocator);
     const usize allocation            = string->data == nullptr ? 0 : string->capacity + 1;
     auto borrowed = detail::borrow_text(string->allocator, string->data, allocation, text.data, text.size);
     detail::reserve_extra(string, borrowed.size);
@@ -682,7 +721,7 @@ constexpr usize replace_all(
         NOSTD_PANIC("replace_all() expects a non-empty pattern!");
     }
 
-    detail::remember_allocator(string);
+    detail::remember_allocator(&string->allocator);
     const usize allocation            = string->data == nullptr ? 0 : string->capacity + 1;
     detail::Borrowed_Text<T> old_text = detail::borrow_text(
             string->allocator, string->data, allocation, pattern.data, pattern.size);
@@ -1111,15 +1150,13 @@ template <Is_Character T, usize N, typename U>
     return count(static_cast<const T *>(string.data), string.size, value);
 }
 
-template <Is_Character T, typename Right>
-    requires requires(const Right &value) { Basic_String_View<T>{value}; }
+template <Is_Character T, detail::Is_String_Source<T> Right>
 [[nodiscard]] constexpr bool operator==(const Basic_String<T> &left, const Right &right) noexcept {
-    const Basic_String_View<T> view = right;
+    const auto view = detail::get_text_view<T>(right);
     return ranges_equal(left.data, left.size, view.data, view.size);
 }
 
-template <Is_Character T, typename Right>
-    requires requires(const Right &value) { Basic_String_View<T>{value}; }
+template <Is_Character T, detail::Is_String_Source<T> Right>
 [[nodiscard]] constexpr bool operator!=(const Basic_String<T> &left, const Right &right) noexcept {
     return !(left == right);
 }
@@ -1134,17 +1171,15 @@ template <Is_Character T>
     return !(left == right);
 }
 
-template <Is_Character T, usize N, typename Right>
-    requires requires(const Right &value) { Basic_String_View<T>{value}; }
+template <Is_Character T, usize N, detail::Is_String_Source<T> Right>
 [[nodiscard]] constexpr bool operator==(
         const Basic_Static_String<T, N> &left,
         const Right &right) noexcept {
-    const Basic_String_View<T> view = right;
+    const auto view = detail::get_text_view<T>(right);
     return ranges_equal(left.data, left.size, view.data, view.size);
 }
 
-template <Is_Character T, usize N, typename Right>
-    requires requires(const Right &value) { Basic_String_View<T>{value}; }
+template <Is_Character T, usize N, detail::Is_String_Source<T> Right>
 [[nodiscard]] constexpr bool operator!=(
         const Basic_Static_String<T, N> &left,
         const Right &right) noexcept {

@@ -171,6 +171,7 @@ void init(Offset *offset, u32 size, u32 max_allocations, Allocator backing) noex
     NOSTD_ASSERT(size != 0);
     NOSTD_ASSERT(max_allocations >= 2, "Offset allocator needs at least two nodes, got '%'!", max_allocations);
 
+    if (is_valid(offset->backing)) backing = offset->backing;
     if (!is_valid(backing)) backing = HEAP_ALLOCATOR;
 
     const usize bytes    = storage_bytes(max_allocations);
@@ -204,6 +205,7 @@ void destroy(Offset *offset) noexcept {
     if (!is_valid(backing)) backing = HEAP_ALLOCATOR;
     free(backing, offset->storage);
     free(backing, offset->free_nodes);
+    offset->backing         = {};
     offset->storage         = nullptr;
     offset->free_nodes      = nullptr;
     offset->size            = 0;
